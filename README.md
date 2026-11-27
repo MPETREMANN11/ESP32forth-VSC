@@ -1,3 +1,3 @@
 # ESP32forth-VSC
-ESP32forth copilable by VSC &amp; Plateformio
+ESP32forth compilable by VSC &amp; Plateformio
 <img src="banner.png"/>
