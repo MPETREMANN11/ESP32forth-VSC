@@ -9,15 +9,15 @@
   <li><b>src/ESP32forth_VSC_v100.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.0 - 27 nov 2026
   <ul>
-    <li>added the **serial1** library</li>
-    <li>added the **spi** library</li>
-    <li>added the word **RECORDFILE**</li>
-    <li>removed the **editor** vocabulary and the block-management words</li>
-    <li>removed the **visual** vocabulary</li>
-    <li>added the word **rgbLedWrite**</li>
+    <li>added the <code>serial1</code> library</li>
+    <li>added the <code>spi</code> library</li>
+    <li>added the word <code>RECORDFILE</code></li>
+    <li>removed the <code>editor</code> vocabulary and the block-management words</li>
+    <li>removed the <code>visual</code> vocabulary</li>
+    <li>added the word <code>rgbLedWrite</code></li>
     <li>removed redundant global variables in the C code</li>
-    <li>added support for the **%** prefix for binary values, e.g., <code>%101</code></li>
-    <li>fix for a warning regarding **_OP** in the C code</li>
+    <li>added support for the <b>%</b> prefix for binary values, e.g., <code>%101</code></li>
+    <li>fix for a warning regarding <b>_OP</b> in the C code</li>
   </ul>
   </li>
 </ul>
