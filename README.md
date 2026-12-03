@@ -2,10 +2,12 @@
 <h2>ESP32forth compilable by VSC &amp; Plateformio</h2>
 <img src="banner.png"/>
 <h3>Versions</h3>
-<p><b></b>ESP32forth VSC</p> is a fork of Brad Nelson's ESP32forth version 7.0.7.21.</p>
+<p><b>ESP32forth VSC</b> is a fork of Brad Nelson's ESP32forth version 7.0.7.21.</p>
 <p>The ESP32forth kernel source code is no longer contained in a file with an <b>.ino</b> extension, but rather in a file with a <b>.cpp</b> extension. This change required adapting the code so that it could be compiled using <b>PlatformIO</b>.</p>
 <p>PlatformIO compiles C code more quickly and offers advanced debugging options. Compilation settings are managed via the <b>platformio.ini</b> file.</p>
 <ul>
+<!--  <li><b>src/ESP32forth_VSC_v101.cpp</b><br/>
+  &nbsp;&nbsp;version 1.0.1 - 03 dec 2026 -->
   <li><b>src/ESP32forth_VSC_v100.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.0 - 27 nov 2026
   <ul>
