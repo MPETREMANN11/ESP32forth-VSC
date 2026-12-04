@@ -558,11 +558,11 @@ static cell_t *forth_run(cell_t *init_rp);
 # endif
 
 // Hook to pull in words from optional assemblers.
-# if __has_include("assemblers.h")
-#  include "assemblers.h"
-# else
-#  define OPTIONAL_ASSEMBLERS_SUPPORT
-# endif
+// # if __has_include("assemblers.h")
+// #  include "assemblers.h"
+// # else
+// #  define OPTIONAL_ASSEMBLERS_SUPPORT
+// # endif
 
 // Hook to pull in optional interrupts and timers support.
 # if __has_include("interrupts.h")
@@ -688,7 +688,6 @@ static cell_t ResizeFile(cell_t fd, cell_t size);
   FLOATING_POINT_LIST
 
 #define EXTERNAL_OPTIONAL_MODULE_SUPPORT \
-  OPTIONAL_ASSEMBLERS_SUPPORT \
   OPTIONAL_CAMERA_SUPPORT \
   OPTIONAL_INTERRUPTS_SUPPORT \
   OPTIONAL_OLED_SUPPORT \
@@ -1978,6 +1977,18 @@ forth definitions
 
 vocabulary Serial   Serial definitions
 transfer Serial-builtins
+$800001C constant SERIAL_8N1     ( 8 bits no parity 1 stop bit )
+$800003C constant SERIAL_8N2     ( 8 bits no parity 2 stop bits )
+$800001E constant SERIAL_8E1     ( 8 bits even parity 1 stop bit )
+$800003E constant SERIAL_8E2     ( 8 bits even parity 2 stop bits )
+$800001F constant SERIAL_8O1     ( 8 bits odd parity 1 stop bit )
+$800003F constant SERIAL_8O2     ( 8 bits odd parity 2 stop bits )
+$8000018 constant SERIAL_7N1     ( 7 bits no parity 1 stop bit )
+$8000038 constant SERIAL_7N2     ( 7 bits no parity 2 stop bits )
+$800001A constant SERIAL_7E1     ( 7 bits even parity 1 stop bit )
+$800003A constant SERIAL_7E2     ( 7 bits even parity 2 stop bits )
+$800001B constant SERIAL_7O1     ( 7 bits odd parity 1 stop bit )
+$800003B constant SERIAL_7O2     ( 7 bits odd parity 2 stop bits )
 forth definitions
 
 vocabulary sockets   sockets definitions
@@ -2541,16 +2552,17 @@ internals definitions
 forth definitions internals
 
 : included ( a n -- )
-   sourcefilename >r >r
-   >r >r sourcedirname r> r> path-join 2dup sourcefilename!
-   ['] raw-included catch if
-      ." Error including: " sourcefilename type cr
-      -38 throw
-   then
-   sourcefilename& include+
-   r> r> sourcefilename! ;
+  sourcefilename >r >r
+  >r >r sourcedirname r> r> path-join 2dup sourcefilename!
+  ['] raw-included catch if
+    ." Error including: " sourcefilename type cr
+    -38 throw
+  then
+  sourcefilename& include+
+  r> r> sourcefilename! ;
 
-: include ( "name" -- ) bl parse included ;
+: include ( "name" -- ) 
+  bl parse included ;
 
 : included? { a n -- f }
   sourcedirname a n path-join to n to a
@@ -2563,6 +2575,11 @@ forth definitions internals
 
 : required ( a n -- ) 2dup included? if 2drop else included then ;
 : needs ( "name" -- ) bl parse required ;
+
+\ stop including file after this word
+: [EOF]  ( -- )
+    #tib @ >in !
+  ;
 
 : file-exists? ( "name" -- f ) r/o open-file if drop 0 else close-file throw -1 then ;
 
@@ -3020,18 +3037,6 @@ defer broker
 
 only forth definitions
 
-internals DEFINED? assembler-source [IF]
-  assembler-source evaluate
-[THEN] forth
-
-internals DEFINED? xtensa-assembler-source [IF]
-  xtensa-assembler-source evaluate
-[THEN] forth
-
-internals DEFINED? riscv-assembler-source [IF]
-  riscv-assembler-source evaluate
-[THEN] forth
-
 internals DEFINED? camera-source [IF]
   camera-source evaluate
 [THEN] forth
@@ -3050,23 +3055,26 @@ internals DEFINED? oled-builtins [IF]
   1 constant WHITE
   1 constant SSD1306_EXTERNALVCC
   2 constant SSD1306_SWITCHCAPVCC
-  : OledInit
+  : OledInit ( -- )
     OledAddr @ 0= if
       WIDTH HEIGHT OledReset OledNew
       SSD1306_SWITCHCAPVCC $3C OledBegin drop
     then
     OledCLS
-    2 OledTextsize  ( Draw 2x Scale Text )
-    WHITE OledTextc  ( Draw white text )
-    0 0 OledSetCursor  ( Start at top-left corner )
-    z" Esp32forth" OledPrintln OledDisplay
-;
+    2 OledTextsize
+    WHITE OledTextc
+    0 0 OledSetCursor
+    z" Esp32forth" OledPrintln
+    OledDisplay ;
 forth definitions
 
-[THEN] forth
+[THEN] 
+forth
 
-internals DEFINED? espnow-source [IF]
-  espnow-source evaluate
+DEFINED? espnow-builtins [IF]
+  vocabulary espnow   espnow definitions
+  transfer espnow-builtins
+  forth definitions
 [THEN] forth
 
 DEFINED? rmt-builtins [IF]
@@ -3174,7 +3182,7 @@ create crlf 13 C, 10 C,
         THEN
     UNTIL
     R> CLOSE-FILE throw
-;
+  ;
 : MAIN ( -- )
     s" /spiffs/main.fs" included
   ;
