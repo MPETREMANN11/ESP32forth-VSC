@@ -6,8 +6,13 @@
 <p>The ESP32forth kernel source code is no longer contained in a file with an <b>.ino</b> extension, but rather in a file with a <b>.cpp</b> extension. This change required adapting the code so that it could be compiled using <b>PlatformIO</b>.</p>
 <p>PlatformIO compiles C code more quickly and offers advanced debugging options. Compilation settings are managed via the <b>platformio.ini</b> file.</p>
 <ul>
-<!--  <li><b>src/ESP32forth_VSC_v101.cpp</b><br/>
-  &nbsp;&nbsp;version 1.0.1 - 03 dec 2026 -->
+<li><b>src/ESP32forth_VSC_v101.cpp</b><br/>
+  &nbsp;&nbsp;version 1.0.1 - 03 dec 2026
+  <ul>
+     <li>integration of ESP-NOW as optional</li>
+    <li>integration of RMT 2.0 as optional</li>
+    <li>moved <code>assembler</code> from optional to extensions</li>
+  </ul>
   <li><b>src/ESP32forth_VSC_v100.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.0 - 27 nov 2026
   <ul>
