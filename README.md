@@ -8,7 +8,7 @@
 
 <h3>files and directories in this repository</h3>
 <ul>
-  <li><b>build</b Contains the binary versions of the ESP32forth VSC kernel. Allows for uploading executable code without the need to recompile the ESP32forth kernel.</li>
+  <li><b>build</b> Contains the binary versions of the ESP32forth VSC kernel. Allows for uploading executable code without the need to recompile the ESP32forth kernel.</li>
   <li><b>src</b> Contains the source code for the various versions of ESP32forth VSC. The source code has been adapted to be compiled using PlatformIO.</li>
   <li><b>extensions</b> contains extensions that can be compiled on demand from within ESP32forth. These files must be transferred to the ESP32 board's SPIFFS storage system.</li>
   <li><b>optional</b> contains special libraries that supplement the ESP32forth vocabulary: rmt2.0, oled, espnow, etc...</li>
