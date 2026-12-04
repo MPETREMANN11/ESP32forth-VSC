@@ -5,6 +5,16 @@
 <p><b>ESP32forth VSC</b> is a fork of Brad Nelson's ESP32forth version 7.0.7.21.</p>
 <p>The ESP32forth kernel source code is no longer contained in a file with an <b>.ino</b> extension, but rather in a file with a <b>.cpp</b> extension. This change required adapting the code so that it could be compiled using <b>PlatformIO</b>.</p>
 <p>PlatformIO compiles C code more quickly and offers advanced debugging options. Compilation settings are managed via the <b>platformio.ini</b> file.</p>
+
+<h3>files and directories in this repository</h3>
+<ul>
+  <li><b>build</b Contains the binary versions of the ESP32forth VSC kernel. Allows for uploading executable code without the need to recompile the ESP32forth kernel.</li>
+  <li><b>src</b> Contains the source code for the various versions of ESP32forth VSC. The source code has been adapted to be compiled using PlatformIO.</li>
+  <li><b>extensions</b> contains extensions that can be compiled on demand from within ESP32forth. These files must be transferred to the ESP32 board's SPIFFS storage system.</li>
+  <li><b>optional</b> contains special libraries that supplement the ESP32forth vocabulary: rmt2.0, oled, espnow, etc...</li>
+</ul>
+
+<h3>Evolution</h3>
 <ul>
 <li><b>src/ESP32forth_VSC_v101.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.1 - 03 dec 2026
