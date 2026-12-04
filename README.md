@@ -22,6 +22,7 @@
      <li>integration of ESP-NOW as optional</li>
     <li>integration of RMT 2.0 as optional</li>
     <li>moved <code>assembler</code> from optional to extensions</li>
+    <li>add <b>strings.fs</b> in extensions directory</li>
   </ul>
   <li><b>src/ESP32forth_VSC_v100.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.0 - 27 nov 2026
