@@ -16,6 +16,14 @@
 
 <h3>Evolution</h3>
 <ul>
+<li><b>src/ESP32forth_VSC_v102.cpp</b><br/>
+  &nbsp;&nbsp;version 1.0.2 - 07 dec 2026
+  <ul>
+    <li>removal of the HTML code used by <code>WEBUI</code></li>
+    <li>transfer of the HTML code to <b>/spiffs/web/index.phtml</b></li>
+    <li>creation of the word <code>file-send</code>, intended to replace <code>send</code></li>
+  </ul>
+</li>
 <li><b>src/ESP32forth_VSC_v101.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.1 - 03 dec 2026
   <ul>
