@@ -1,5 +1,5 @@
 # ESP32forth-VSC
-<h2>ESP32forth compilable by VSC &amp; Plateformio</h2>
+<h2>ESP32forth compilable by VSC & PlatformIO</h2>
 <img src="banner.png"/>
 <h3>Versions</h3>
 <p><b>ESP32forth VSC</b> is a fork of Brad Nelson's ESP32forth version 7.0.7.21.</p>
