@@ -17,6 +17,12 @@
 
 <h3>Evolution</h3>
 <ul>
+  <li><b>src/ESP32forth_VSC_v103.cpp</b><br/>
+  &nbsp;&nbsp;version 1.0.3 - 10 dec 2026
+  <ul>
+    <li>add <code>BLEUI</code></li>
+  </ul>
+</li>
 <li><b>src/ESP32forth_VSC_v102.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.2 - 07 dec 2026
   <ul>
