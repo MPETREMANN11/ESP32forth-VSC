@@ -2,7 +2,7 @@
 <p>These files must be copied to the <b>/src</b> folder of your ESP32forth development environment.</p>
 <p>List of files:</p>
 <ul>
-    <li><b>ble-aurt.h</b> Bluetooth BLE library for the ESP32-S3 board</li>
+    <li><b>ble-uart.h</b> Bluetooth BLE library for the ESP32-S3 board</li>
     <li><b>espnow-voc.h</b> ESP-NOW library</li>
     <li><b>http-client.h</b> HTTP client library</li>
     <li><b>oled.h</b> OLED library</li>
