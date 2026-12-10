@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32forth - LED RGB (BLE)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center;
+         gap:1.2em; padding:1.2em; background:#111; color:#ddd;
+         font-family:system-ui, sans-serif; }
+  h1 { font-size:1.3em; margin:0; }
+  #bar { display:flex; gap:.8em; align-items:center; }
+  #cx { font-size:1em; padding:.5em 1.2em; border-radius:6px; border:1px solid #555;
+        background:#333; color:#ddd; cursor:pointer; }
+  #state { color:#e57373; }
+  #state.on { color:#4caf50; }
+  #leds { display:flex; gap:1.2em; flex-wrap:wrap; justify-content:center; }
+  .led { width:9em; height:9em; border:none; border-radius:18px; cursor:pointer;
+         font-size:1.3em; font-weight:bold; color:#fff;
+         box-shadow:0 4px 12px rgba(0,0,0,.5); transition:transform .1s, opacity .2s; }
+  .led:active:not(:disabled) { transform:scale(.94); }
+  .led:disabled { opacity:.35; cursor:default; }
+  #red   { background:#d32f2f; }
+  #green { background:#388e3c; }
+  #blue  { background:#1976d2; }
+  #out { width:100%; max-width:40em; height:8em; margin:0; padding:.5em; overflow:auto;
+         background:#1e1e1e; border-radius:6px; font:.85em Consolas, monospace;
+         white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h1>ESP32forth · LED RGB</h1>
+<div id="bar">
+  <button id="cx">Connecter</button>
+  <span id="state">● déconnecté</span>
+</div>
+
+<div id="leds">
+  <button class="led" id="red"   data-cmd="LEDred"   disabled>Rouge</button>
+  <button class="led" id="green" data-cmd="LEDgreen" disabled>Vert</button>
+  <button class="led" id="blue"  data-cmd="LEDblue"  disabled>Bleu</button>
+</div>
+
+<pre id="out"></pre>
+
+<script>
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';  // navigateur -> ESP32
+const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';  // ESP32 -> navigateur
+const CHUNK = 20;
+
+const $ = id => document.getElementById(id);
+const out = $('out');
+const enc = new TextEncoder();
+let dec = new TextDecoder('utf-8');
+let device = null, rxChar = null, busy = Promise.resolve();
+
+function log(t) {
+  out.textContent += t;
+  if (out.textContent.length > 20000) out.textContent = out.textContent.slice(-10000);
+  out.scrollTop = out.scrollHeight;
+}
+
+function setConnected(on) {
+  $('state').textContent = on ? '● connecté à ' + (device?.name || '?') : '● déconnecté';
+  $('state').className = on ? 'on' : '';
+  $('cx').textContent = on ? 'Déconnecter' : 'Connecter';
+  document.querySelectorAll('.led').forEach(b => b.disabled = !on);
+}
+
+// Envoi sequentiel, par paquets de 20 octets
+function send(text) {
+  const data = enc.encode(text);
+  busy = busy.then(async () => {
+    for (let i = 0; i < data.length; i += CHUNK) {
+      if (!rxChar) return;
+      await rxChar.writeValueWithoutResponse(data.slice(i, i + CHUNK));
+    }
+  }).catch(e => log('\n[erreur d\'envoi : ' + e.message + ']\n'));
+  return busy;
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    log('Web Bluetooth indisponible : utilisez Chrome ou Edge, page en HTTPS ou http://localhost.\n');
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [NUS] }, { namePrefix: 'ESP32' }],
+      optionalServices: [NUS]
+    });
+    device.addEventListener('gattserverdisconnected', () => {
+      rxChar = null; setConnected(false); log('\n[déconnecté]\n');
+    });
+    const svc = await (await device.gatt.connect()).getPrimaryService(NUS);
+    rxChar = await svc.getCharacteristic(RX);
+    const txChar = await svc.getCharacteristic(TX);
+    dec = new TextDecoder('utf-8');
+    txChar.addEventListener('characteristicvaluechanged', e =>
+      log(dec.decode(e.target.value, { stream: true })));
+    await txChar.startNotifications();
+    setConnected(true);
+  } catch (e) {
+    if (e.name !== 'NotFoundError') log('[échec : ' + e.message + ']\n');
+    rxChar = null; setConnected(false);
+  }
+}
+
+$('cx').onclick = () => {
+  if (device?.gatt.connected) device.gatt.disconnect();
+  else connect();
+};
+
+document.querySelectorAll('.led').forEach(b =>
+  b.onclick = () => send(b.dataset.cmd + '\n'));
+
+if (!navigator.bluetooth)
+  log('Ce navigateur ne gère pas Web Bluetooth (Chrome ou Edge requis).\n');
+</script>
+</body>
+</html>

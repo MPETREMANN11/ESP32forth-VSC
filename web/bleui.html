@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32forth - terminal BLE</title>
+<style>
+  :root { --bg:#111; --fg:#d8d8d8; --acc:#4caf50; --err:#e57373; --bar:#1e1e1e; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:flex; flex-direction:column;
+         background:var(--bg); color:var(--fg); font-family:Consolas,Menlo,monospace; }
+  header { display:flex; gap:.5em; align-items:center; flex-wrap:wrap;
+           padding:.5em; background:var(--bar); }
+  header h1 { font-size:1em; margin:0 1em 0 0; }
+  button { background:#333; color:var(--fg); border:1px solid #555; padding:.35em .8em;
+           border-radius:4px; cursor:pointer; font:inherit; }
+  button:hover:not(:disabled) { border-color:var(--acc); }
+  button:disabled { opacity:.4; cursor:default; }
+  #state { margin-left:auto; }
+  #state.on { color:var(--acc); }
+  #state.off { color:var(--err); }
+  #out { flex:1; margin:0; padding:.5em; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  #cmd { width:100%; padding:.6em; border:none; border-top:1px solid #333;
+         background:var(--bar); color:var(--fg); font:inherit; outline:none; }
+  .sys { color:#888; }
+  .err { color:var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32forth · BLE</h1>
+  <button id="btnCx">Connecter</button>
+  <button id="btnDx" disabled>Déconnecter</button>
+  <button id="btnFile" disabled>Envoyer un fichier…</button>
+  <button id="btnClr">Effacer</button>
+  <input id="file" type="file" accept=".fs,.f,.4th,.txt" hidden>
+  <span id="state" class="off">● déconnecté</span>
+</header>
+<pre id="out"></pre>
+<input id="cmd" placeholder="Commande Forth puis Entrée (↑/↓ : historique)" autocomplete="off" disabled>
+
+<script>
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';  // navigateur -> ESP32
+const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';  // ESP32 -> navigateur
+const CHUNK = 20;            // taille sûre pour tout MTU
+const LINE_DELAY = 60;       // ms entre lignes lors de l'envoi d'un fichier
+const MAX_OUT = 200000;      // caractères conservés dans le terminal
+
+const $ = id => document.getElementById(id);
+const out = $('out'), cmd = $('cmd');
+const enc = new TextEncoder();
+let dec = new TextDecoder('utf-8');
+let device = null, rxChar = null, busy = Promise.resolve();
+const history = []; let hIdx = 0;
+
+function print(text, cls) {
+  const atBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
+  if (cls) {
+    const s = document.createElement('span'); s.className = cls; s.textContent = text;
+    out.appendChild(s);
+  } else {
+    out.appendChild(document.createTextNode(text));
+  }
+  if (out.textContent.length > MAX_OUT) out.textContent = out.textContent.slice(-MAX_OUT / 2);
+  if (atBottom) out.scrollTop = out.scrollHeight;
+}
+
+function setConnected(on) {
+  $('state').textContent = on ? '● connecté à ' + (device?.name || '?') : '● déconnecté';
+  $('state').className = on ? 'on' : 'off';
+  $('btnCx').disabled = on;
+  $('btnDx').disabled = !on;
+  $('btnFile').disabled = !on;
+  cmd.disabled = !on;
+  if (on) cmd.focus();
+}
+
+// Les écritures BLE doivent être séquentielles : on les chaîne dans une file
+function send(text) {
+  const data = enc.encode(text);
+  busy = busy.then(async () => {
+    for (let i = 0; i < data.length; i += CHUNK) {
+      if (!rxChar) return;
+      await rxChar.writeValueWithoutResponse(data.slice(i, i + CHUNK));
+    }
+  }).catch(e => print('\n[erreur d\'envoi : ' + e.message + ']\n', 'err'));
+  return busy;
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    print('Web Bluetooth indisponible. Utilisez Chrome ou Edge, et ouvrez la page ' +
+          'en HTTPS ou depuis http://localhost.\n', 'err');
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [NUS] }, { namePrefix: 'ESP32' }],
+      optionalServices: [NUS]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    print('[connexion à ' + device.name + '…]\n', 'sys');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(NUS);
+    rxChar = await svc.getCharacteristic(RX);
+    const txChar = await svc.getCharacteristic(TX);
+    dec = new TextDecoder('utf-8');
+    txChar.addEventListener('characteristicvaluechanged', e =>
+      print(dec.decode(e.target.value, { stream: true })));   // UTF-8 coupé entre paquets
+    await txChar.startNotifications();
+    setConnected(true);
+    print('[connecté]\n', 'sys');
+  } catch (e) {
+    if (e.name !== 'NotFoundError') print('[échec : ' + e.message + ']\n', 'err');
+    rxChar = null;
+    setConnected(false);
+  }
+}
+
+function onDisconnected() {
+  rxChar = null;
+  setConnected(false);
+  print('\n[déconnecté]\n', 'sys');
+}
+
+$('btnCx').onclick = connect;
+$('btnDx').onclick = () => device?.gatt.connected && device.gatt.disconnect();
+$('btnClr').onclick = () => { out.textContent = ''; cmd.focus(); };
+
+cmd.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const line = cmd.value;
+    if (line.trim() && history[history.length - 1] !== line) history.push(line);
+    hIdx = history.length;
+    cmd.value = '';
+    send(line + '\n');
+  } else if (e.key === 'ArrowUp' && hIdx > 0) {
+    cmd.value = history[--hIdx]; e.preventDefault();
+  } else if (e.key === 'ArrowDown') {
+    hIdx = Math.min(hIdx + 1, history.length);
+    cmd.value = history[hIdx] ?? ''; e.preventDefault();
+  }
+});
+
+// Envoi d'un fichier source ligne par ligne, avec une pause
+// pour laisser l'interpréteur Forth traiter chaque ligne
+$('btnFile').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = '';
+  if (!f) return;
+  const lines = (await f.text()).split(/\r?\n/);
+  print('[envoi de ' + f.name + ' : ' + lines.length + ' lignes]\n', 'sys');
+  $('btnFile').disabled = true;
+  for (const l of lines) {
+    if (!rxChar) break;
+    await send(l + '\n');
+    await new Promise(r => setTimeout(r, LINE_DELAY));
+  }
+  $('btnFile').disabled = !rxChar;
+  print('[fin de ' + f.name + ']\n', 'sys');
+};
+
+if (!navigator.bluetooth)
+  print('Ce navigateur ne gère pas Web Bluetooth (Chrome ou Edge requis, ' +
+        'page en HTTPS ou http://localhost).\n', 'err');
+else
+  print('Cliquez sur « Connecter » puis choisissez votre ESP32.\n', 'sys');
+</script>
+</body>
+</html>
