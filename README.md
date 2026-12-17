@@ -17,6 +17,24 @@
 
 <h3>Evolution</h3>
 <ul>
+  <li><b>src/ESP32forth_VSC_v102.cpp</b><br/>
+    <ul>
+      <li>Added BLE terminal (ble-uart.h, words `bleui` / `bleui-off`)</li>
+      <li>New C-implemented words: `Serial.read`, `RAW-DELAY` (internal use)</li>
+      
+      <li> `serial-key` / `ble-key` / `ms`: replaced busy-waiting with `vTaskDelay` (via `RAW-DELAY`)</li>
+      <li>`serial-key?`: now returns a proper boolean flag</li>
+      <li> `RECORDFILE`: fixed buffer overflow (changed `#tib` to `input-limit`)</li>
+      <li>`dump`: fixed the number of lines displayed</li>
+      <li> `fdepth`: changed divisor from 4 to `sfloat`</li>
+      <li>`LED`: initialization skipped if `LED` is not defined (e.g., on ESP32-S2)</li>
+      <li>`setup()`: serial receive buffer increased to 1024 bytes)</li>
+      <li> Non-blocking warning issued when a word redefines an already visible name
+        (applies to `CREATE`, `VARIABLE`, `CONSTANT`, `:`, `VALUE`, `DEFER`, etc.):<br/>
+       `create DUP`  ->  `WARNING: DUP redefined`
+      <li>`WARNINGS` ( -- addr ): `0 WARNINGS !` disables the warning; `-1 WARNINGS !` re-enables it</li>
+    </ul>
+  </li>
   <li><b>src/ESP32forth_VSC_v103.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.3 - 10 dec 2026
   <ul>
