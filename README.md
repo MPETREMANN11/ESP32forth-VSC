@@ -18,10 +18,10 @@
 <h3>Evolution</h3>
 <ul>
   <li><b>src/ESP32forth_VSC_v104.cpp</b><br/>
+  &nbsp;&nbsp;version 1.0.4 - 17 dec 2026
     <ul>
       <li>Added BLE terminal (ble-uart.h, words `bleui` / `bleui-off`)</li>
       <li>New C-implemented words: `Serial.read`, `RAW-DELAY` (internal use)</li>
-      
       <li> `serial-key` / `ble-key` / `ms`: replaced busy-waiting with `vTaskDelay` (via `RAW-DELAY`)</li>
       <li>`serial-key?`: now returns a proper boolean flag</li>
       <li> `RECORDFILE`: fixed buffer overflow (changed `#tib` to `input-limit`)</li>
