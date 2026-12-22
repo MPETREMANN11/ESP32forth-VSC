@@ -1,0 +1,371 @@
+RECORDFILE /spiffs/web/index2.phtml
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32forth - listing</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --paper: #fbfdf9;
+  --bar: #dcefdc;
+  --ink: #16261d;
+  --green: #1c5e3b;
+  --line: #a9c8b0;
+  --red: #b0201a;
+  --amber: #8a5a00;
+  --mono: ui-monospace, Consolas, Menlo, "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  background: #c3d3c7;
+  color: var(--ink);
+  font: 15px/20px var(--mono);
+}
+header {
+  grid-column: 1 / 3;
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 12px 20px;
+  background: var(--green);
+  color: #fff;
+}
+h1 { margin: 0; font-size: 20px; letter-spacing: -0.5px; }
+#state { margin-left: auto; font-size: 14px; }
+#state::before {
+  content: "";
+  display: inline-block;
+  width: 10px; height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #7df0a0;
+}
+#state.busy::before { background: #ffd34d; }
+#state.off::before { background: #ff8a80; }
+nav {
+  position: relative;
+  min-width: 0;
+  grid-row: 2 / 5;
+  overflow-y: auto;
+  padding: 16px 12px 16px 20px;
+}
+nav h2 { margin: 0 0 6px; font-size: 14px; color: var(--green); }
+nav div { margin-bottom: 18px; }
+button, .file {
+  display: block;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--green);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button:hover, .file:hover { background: var(--green); color: #fff; }
+button:focus-visible, .file:focus-within {
+  outline: 3px solid #0b57d0;
+  outline-offset: 1px;
+}
+.file { position: relative; }
+.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* papier listing : bandes vertes et trous d'entrainement */
+#sheet {
+  display: flex;
+  min-height: 0;
+  margin: 16px 20px 0 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.holes {
+  flex: 0 0 26px;
+  background: radial-gradient(circle at 13px 10px, #c3d3c7 5px, transparent 6px);
+  background-size: 26px 20px;
+}
+.holes:first-child { border-right: 1px dashed var(--line); }
+.holes:last-child { border-left: 1px dashed var(--line); }
+#out {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: repeating-linear-gradient(
+    var(--paper) 0 60px, var(--bar) 60px 120px) local;
+}
+#out div { min-height: 20px; }
+#out .err { color: var(--red); font-weight: bold; }
+#out .warn { color: var(--amber); }
+#pile {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 20px;
+  padding: 8px 0;
+  overflow-x: auto;
+}
+#pile b { color: var(--green); margin-right: 4px; }
+#pile span {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  white-space: nowrap;
+}
+#pile span:last-child { background: var(--green); color: #fff; }
+#pile i { font-style: normal; }
+form {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  margin: 0 20px 16px 0;
+  background: var(--paper);
+  border: 2px solid var(--green);
+}
+form:focus-within { outline: 3px solid #0b57d0; }
+form label { padding-left: 12px; color: var(--green); font-weight: bold; }
+#cmd {
+  flex: 1;
+  min-width: 0;
+  padding: 11px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+@media (max-width: 720px) {
+  body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  }
+  header, #pile, form { grid-column: 1; }
+  header { padding: 10px 12px; }
+  nav {
+    grid-row: 2;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px 12px;
+  }
+  nav h2 { display: none; }
+  nav div { display: flex; gap: 6px; margin: 0; }
+  button, .file { width: auto; margin: 0; white-space: nowrap; }
+  #sheet { margin: 0 12px; }
+  .holes { display: none; }
+  #pile { margin: 0 12px; }
+  form { margin: 0 12px 12px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32forth</h1>
+  <span id="state" role="status">connexion...</span>
+</header>
+<nav aria-label="Commandes rapides">
+  <div>
+    <h2>Base</h2>
+    <button data-cmd="decimal">decimal</button>
+    <button data-cmd="hex">hex</button>
+    <button data-cmd="binary">binary</button>
+  </div>
+  <div>
+    <h2>Dictionnaire</h2>
+    <button data-cmd="words">words</button>
+    <button data-cmd="order">order</button>
+    <button data-cmd="remaining .">octets libres</button>
+  </div>
+  <div>
+    <h2>Pile</h2>
+    <button data-cmd="sp0 sp!">vider la pile</button>
+  </div>
+  <div>
+    <h2>LED</h2>
+    <button id="ledon">allumer</button>
+    <button id="ledoff">&eacute;teindre</button>
+  </div>
+  <div>
+    <h2>Fichiers</h2>
+    <button data-cmd="ls /spiffs/">ls /spiffs/</button>
+    <label class="file"><input id="pick" type="file">
+      <span id="picktxt">envoyer un .fs</span></label>
+  </div>
+  <div>
+    <h2>Listing</h2>
+    <button id="clear">effacer</button>
+  </div>
+</nav>
+<main id="sheet">
+  <div class="holes"></div>
+  <div id="out" role="log" tabindex="0" aria-label="Sortie Forth"></div>
+  <div class="holes"></div>
+</main>
+<div id="pile"></div>
+<form id="f">
+  <label for="cmd">--&gt;</label>
+  <input id="cmd" type="text" autocomplete="off" autocapitalize="off"
+    autocorrect="off" spellcheck="false" enterkeyhint="send"
+    placeholder="mot Forth, puis Entr&eacute;e">
+</form>
+<script>
+var $ = function(id) { return document.getElementById(id); };
+var out = $('out'), cmd = $('cmd');
+var MAX_LINES = 800;
+var queue = [], running = false, timer = 0, quiet = 0;
+var hist = [], pos = 0, last = null;
+
+function state(cls, txt) {
+  if ($('state').textContent === txt) return;
+  $('state').className = cls;
+  $('state').textContent = txt;
+}
+
+// --- affichage du listing ---
+function newLine() {
+  last = document.createElement('div');
+  out.appendChild(last);
+  if (out.childNodes.length > MAX_LINES) {
+    // par 6 lignes : les bandes vertes ne sautent pas
+    for (var i = 0; i < 6; i++) out.removeChild(out.firstChild);
+  }
+}
+function put(t) {
+  var bottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+  var p = t.lastIndexOf('\x1b[2J');          // mot page
+  if (p >= 0) { wipe(); t = t.slice(p + 4); }
+  t = t.replace(/\x1b[\[\]][0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+  t.split('\n').forEach(function(s, i) {
+    if (i || !last) newLine();
+    last.textContent += s;
+    var l = last.textContent;
+    if (/ERROR|UNDERFLOW|OVERFLOW/.test(l)) last.className = 'err';
+    else if (/WARNING/.test(l)) last.className = 'warn';
+    var m = l.match(/^(.*?)--> /);
+    if (m) pile(m[1].trim());
+  });
+  if (bottom) out.scrollTop = out.scrollHeight;
+}
+function wipe() { out.textContent = ''; last = null; }
+
+// --- pile, lue dans l'invite "1 2 3 --> " ---
+function pile(s) {
+  var box = $('pile');
+  box.innerHTML = '<b>Pile</b>';
+  if (!s) {
+    box.insertAdjacentHTML('beforeend', '<i>vide</i>');
+    return;
+  }
+  s.split(/ +/).forEach(function(v) {
+    var e = document.createElement('span');
+    e.textContent = v;
+    box.appendChild(e);
+  });
+  box.lastChild.title = 'sommet de pile';
+  box.scrollLeft = box.scrollWidth;
+}
+
+// --- une seule requete a la fois vers la carte ---
+function ask(text, done) {
+  queue.push([text, done]);
+  next();
+}
+function next() {
+  if (running) return;
+  clearTimeout(timer);
+  var job = queue.shift() || ['', null];
+  running = true;
+  var slow = setTimeout(function() { state('busy', 'occup\u00e9'); }, 1500);
+  var r = new XMLHttpRequest();
+  r.onloadend = function() {
+    clearTimeout(slow);
+    running = false;
+    if (r.status === 200) {
+      state('', 'connect\u00e9');
+      if (r.responseText) put(r.responseText);
+      quiet = job[0] || r.responseText ? 0 : quiet + 1;
+    } else {
+      state('off', 'injoignable');
+      if (job[0].trim()) put('\nNON TRANSMIS : ' + job[0]);
+      quiet = 99;
+    }
+    if (job[1]) job[1](r.status === 200);
+    if (queue.length) next();
+    else timer = setTimeout(next, quiet < 5 ? 100 : quiet < 99 ? 600 : 2000);
+  };
+  r.open('POST', '/input');
+  r.send(job[0]);
+}
+
+// --- commandes ---
+document.querySelectorAll('[data-cmd]').forEach(function(b) {
+  b.onclick = function() { ask(b.dataset.cmd + '\n'); cmd.focus(); };
+});
+// S3 : LED RGB ; autres cartes : LED simple
+function led(rgb, level) {
+  ask('ESP32-S3? [IF] LED ' + rgb + ' rgbLedWrite [ELSE] ' +
+    level + ' LED pin [THEN]\n');
+}
+$('ledon').onclick = function() { led('0 20 0', 'HIGH'); };
+$('ledoff').onclick = function() { led('0 0 0', 'LOW'); };
+$('clear').onclick = function() { wipe(); cmd.focus(); };
+
+$('f').onsubmit = function(e) {
+  e.preventDefault();
+  var t = cmd.value;
+  if (t.trim() && t !== hist[hist.length - 1]) hist.push(t);
+  pos = hist.length;
+  cmd.value = '';
+  out.scrollTop = out.scrollHeight;
+  ask(t + '\n');
+};
+cmd.onkeydown = function(e) {
+  var d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+  if (!d) return;
+  e.preventDefault();
+  pos = Math.max(0, Math.min(hist.length, pos + d));
+  cmd.value = hist[pos] || '';
+};
+
+// --- envoi d'un fichier, ligne par ligne ---
+$('pick').onchange = function() {
+  var file = this.files[0];
+  if (!file) return;
+  var rd = new FileReader();
+  rd.onload = function() {
+    var l = rd.result.replace(/\r/g, '').split('\n'), n = 0;
+    if (l[l.length - 1] === '') l.pop();
+    function send(ok) {
+      if (ok === false || n >= l.length) {
+        $('picktxt').textContent = ok === false ?
+          'arr\u00eat ligne ' + n : 'envoyer un .fs';
+        $('pick').value = '';
+        return;
+      }
+      $('picktxt').textContent = 'ligne ' + (n + 1) + '/' + l.length;
+      ask(l[n++] + '\n', send);
+    }
+    send();
+  };
+  rd.readAsText(file);
+};
+
+pile('');
+ask('\n');
+cmd.focus();
+</script>
+</body>
+</html>
+<EOF>
