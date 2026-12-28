@@ -1,3 +1,4 @@
+RECORDFILE /spiffs/web/webui6.fs
 \ *********************************************************************
 \ Serveur webui accessible en IPv4 ET en IPv6
 \    Filename:      webui6.fs
@@ -73,3 +74,4 @@ also WiFi also web-interface
 only forth definitions
 
 cr ." web/webui6.fs loaded "
+<EOF>
