@@ -8,4 +8,5 @@
     <li><b>oled.h</b> OLED library</li>
     <li><b>rmt20.h</b> RMT 2.0 library</li>
     <li><b>serial-bluetooth.h</b> serial Bluetooth library</li>
+    <li><b>synth.h</b> musical synthesizer library</li>
 </ul>
