@@ -17,6 +17,14 @@
 
 <h3>Evolution</h3>
 <ul>
+  <li><b>src/ESP32forth_VSC_v105.cpp</b><br/>
+  &nbsp;&nbsp;version 1.0.5 - 30 dec 2026
+    <ul>
+      <li>synth vocabulary</li>
+      <li>audio synthesizer I2S</li>
+      <li>warning if word redefined</li>
+    </ul>
+  </li>
   <li><b>src/ESP32forth_VSC_v104.cpp</b><br/>
   &nbsp;&nbsp;version 1.0.4 - 17 dec 2026
     <ul>
