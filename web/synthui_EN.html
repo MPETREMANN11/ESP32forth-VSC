@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32forth - synthesizer</title>
+<!--
+  synthui_EN.html - control panel for the ESP32forth synthesizer
+  Link    : Bluetooth BLE, like bleui.html (run the word bleui on the board)
+  Board   : ESP32forth VSC v1.0.5 and more recent, with the synth vocabulary
+  Browser : Chrome or Edge, on a PC or an Android tablet
+-->
+<style>
+:root{--fond:#15191d;--pan:#20262c;--pan2:#191e23;--trait:#343d46;--txt:#e9e4d8;--doux:#9aa5ae;--osc:#f0a030;--mix:#d9705f;--fil:#a98be0;--env:#62bd84;--lfo:#5aaee6;--err:#ff8a7a;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{height:100dvh;min-width:900px;min-height:560px;display:grid;grid-template-columns:minmax(290px,30%) 1fr;grid-template-rows:auto 1fr 32%;grid-template-areas:"logo par" "cmd par" "cla cla";gap:8px;padding:8px;background:var(--fond);color:var(--txt);font:14px/1.35 system-ui,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+button,select,input{font:inherit;color:var(--txt);background:#2c343c;border:1px solid #48535e;border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--osc)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--osc);outline-offset:2px}
+.zone{background:var(--pan);border:1px solid var(--trait);border-radius:10px;min-width:0;min-height:0}
+#logo{grid-area:logo;padding:10px 12px;display:grid;gap:8px}
+#dessin{display:grid;grid-template-columns:54px 1fr 54px;align-items:center;gap:8px}
+#dessin svg{display:block;width:100%;height:78px}
+.oct{height:64px;padding:0;background:none;border:0}.oct svg{width:100%;height:100%}.oct path{fill:var(--osc);stroke:var(--osc);stroke-width:6;stroke-linejoin:round}.oct:active path{fill:#ffd08a}.oct:disabled path{fill:#48535e;stroke:#48535e}
+#liaison{display:flex;gap:8px;align-items:center}#etat{flex:1;font-size:13px;color:var(--err);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#etat.on{color:var(--env)}
+#cmd{grid-area:cmd;display:flex;flex-direction:column;overflow:hidden}
+.barre{display:flex;gap:6px;padding:8px;align-items:center;flex-wrap:wrap}.barre .e{flex:1}
+.onglet[aria-selected=true]{background:var(--osc);border-color:var(--osc);color:#1b1408;font-weight:600}
+.texte{flex:1;margin:0;padding:8px 10px;overflow:auto;background:var(--pan2);font:13px/1.5 ui-monospace,Consolas,"Roboto Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#journal .n{color:var(--doux)}#journal .r{color:var(--lfo)}#journal .x{color:var(--err)}#journal .s{color:#7d8891;font-style:italic}
+#vueMacro{flex:1;display:flex;flex-direction:column;min-height:0}[hidden]{display:none!important}
+#nom{width:9.5em;user-select:text}
+#par{grid-area:par;display:flex;flex-direction:column;padding:8px 10px;overflow:auto}
+#tete{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}#tete .e{flex:1}
+.rang{flex:1;display:flex;gap:8px;min-height:170px}.rang+.rang{margin-top:8px}
+.grp{--c:var(--osc);flex:var(--n) 1 0;display:flex;flex-direction:column;background:var(--pan2);border-radius:8px;border-top:3px solid var(--c);padding:4px 4px 6px;min-width:0}
+.grp h2{margin:0 0 2px;font-size:13px;font-weight:600;text-align:center;color:var(--c);white-space:nowrap}
+.choix{display:flex;justify-content:center;gap:3px;height:32px;margin-bottom:4px}.choix button{padding:0 3px;flex:0 1 42px;font-size:11.5px;min-width:0}.choix svg{width:100%;height:18px;display:block}.choix path{fill:none;stroke:currentColor;stroke-width:2.4}
+.choix button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#14181c}
+.pots{flex:1;display:flex;justify-content:space-evenly;min-height:0}
+.pot{flex:1 1 0;max-width:86px;min-width:0;display:flex;flex-direction:column;align-items:center}
+.pot .l{font-size:12px;color:var(--doux);white-space:nowrap}.pot .v{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.piste{flex:1;width:100%;max-width:48px;position:relative;touch-action:none;cursor:ns-resize;margin:9px 0;min-height:60px}
+.piste::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:6px;margin-left:-3px;border-radius:3px;background:#0b0e10;box-shadow:inset 0 0 0 1px #3a444d}
+.curs{position:absolute;left:50%;width:36px;max-width:90%;height:18px;transform:translate(-50%,50%);border-radius:4px;background:linear-gradient(#5b6670,#39424a);border:1px solid #0b0e10}
+.curs::after{content:"";position:absolute;left:3px;right:3px;top:7px;height:3px;border-radius:2px;background:var(--c)}
+#cla{grid-area:cla;position:relative;padding:0;overflow:hidden;touch-action:none;background:#0b0e10}
+.t{position:absolute;top:0;touch-action:none;display:flex;align-items:flex-end;justify-content:center;border-radius:0 0 7px 7px;pointer-events:auto}
+.b{height:100%;background:linear-gradient(#e8e3d6,#fbf8f0 70%);border:1px solid #77736a;border-top:0;color:#6a665c;font-size:13px;padding-bottom:8px}.n{}
+.k{height:60%;z-index:2;background:linear-gradient(#3a4046,#0d0f11);border:1px solid #000;border-top:0}
+.b.on{background:linear-gradient(#f5c06a,#ffdfa8)}.k.on{background:linear-gradient(#f0a030,#a56a14)}
+dialog{background:var(--pan);color:var(--txt);border:1px solid #48535e;border-radius:10px;padding:18px;max-width:430px}dialog::backdrop{background:#000a}dialog label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:8px 0}dialog input{width:6em}dialog p{color:var(--doux);margin:10px 0}
+@media (max-width:1150px){.pot .l,.pot .v{font-size:11px}}
+@media (max-height:700px){#dessin svg{height:56px}.oct{height:50px}.choix{height:27px}}
+</style>
+</head>
+<body>
+
+<section class="zone" id="logo">
+  <div id="dessin">
+    <button class="oct" id="moins" aria-label="Octave down"><svg viewBox="0 0 54 64"><path d="M42 10v44L10 32z"/></svg></button>
+    <svg viewBox="0 0 230 78" role="img" aria-label="ESP32forth Synth">
+      <path d="M4 24h14l9-17 14 34 14-34 9 17h16V8h22v32h22V8h22v32h12l24-32v32l24-32v32h20" fill="none" stroke="#f0a030" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      <text x="115" y="68" text-anchor="middle" font-size="20" font-weight="700" fill="#e9e4d8" font-family="inherit">ESP32forth Synth</text>
+    </svg>
+    <button class="oct" id="plus" aria-label="Octave up"><svg viewBox="0 0 54 64"><path d="M12 10v44l32-22z"/></svg></button>
+  </div>
+  <div id="liaison"><button id="cx">Connect</button><span id="etat">Not connected</span><button id="regl">Settings</button></div>
+</section>
+
+<section class="zone" id="cmd">
+  <div class="barre" role="tablist">
+    <button class="onglet" role="tab" id="oCmd" aria-selected="true">Commands</button>
+    <button class="onglet" role="tab" id="oMac" aria-selected="false">Macro</button>
+    <span class="e"></span>
+    <button id="effacer">Clear</button>
+  </div>
+  <div class="texte" id="journal" role="log" aria-label="Transmitted commands"></div>
+  <div id="vueMacro" hidden>
+    <pre class="texte" id="macro"></pre>
+    <div class="barre"><label>Name <input id="nom" value="my-sound" maxlength="24" spellcheck="false" autocapitalize="off"></label>
+      <button id="copier">Copy</button><button id="fichier">.fs file</button><button id="envMac" disabled>Send to board</button></div>
+  </div>
+</section>
+
+<section class="zone" id="par">
+  <div id="tete"><label>Starting sound <select id="sons"></select></label><span class="e"></span><button id="silence">Silence</button><button id="tout" disabled>Resend all</button></div>
+</section>
+
+<section class="zone" id="cla" aria-label="Keyboard"></section>
+
+<dialog id="dlg"><form method="dialog">
+  <strong>Settings</strong>
+  <label>BCK pin <input type="number" id="pB" min="0" max="48"></label>
+  <label>LCK pin <input type="number" id="pL" min="0" max="48"></label>
+  <label>DIN pin <input type="number" id="pD" min="0" max="48"></label>
+  <label>Keyboard voices <select id="pV"><option value="1">1 (melody)</option><option value="2">2</option><option value="4">4 (chords)</option><option value="8">8</option></select></label>
+  <label>Keyboard <select id="pO"><option value="2">2 octaves</option><option value="3">3 octaves</option></select></label>
+  <label>Show the commands of all voices <input type="checkbox" id="pT" style="width:auto"></label>
+  <p>Each setting is sent to every keyboard voice: the more voices, the more commands to send.</p>
+  <button value="ok">Close</button>
+</form></dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------- settings
+const cfg = Object.assign({ bck:5, lck:6, din:7, voix:4, oct:3, toutes:false, base:48 }, lire('synthui.cfg'));
+function lire(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
+function garder(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+// ---------------------------------------------------------- sound description
+const ONDES = ['WAVE_SINE', 'WAVE_TRIANGLE', 'WAVE_SAW', 'WAVE_SQUARE'];
+const MODES = ['FILTER_LP', 'FILTER_BP', 'FILTER_HP'];
+const DESSINS = ['M2 9q6-14 12 0t12 0', 'M2 9l6-7 12 14 6-7', 'M2 15L14 3v12L26 3v12', 'M2 15V3h12v12h12V3'];
+const NOMS_O = ['sine', 'triangle', 'sawtooth', 'square'];
+
+// Floating-point number in Forth format: 440e, 0.35e, -7.05e
+const r = (x, d = 2) => String(+x.toFixed(d)) + 'e';
+const lin = (a, b, pas) => ({ a, b, de: p => Math.round((a + p * (b - a)) / pas) * pas, vers: v => (v - a) / (b - a), pas });
+const log = (a, b) => ({ a, b, de: p => { const v = a * Math.pow(b / a, p); const q = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.min(b, Math.round(v / q) * q); }, vers: v => Math.log(v / a) / Math.log(b / a), log: true });
+const ms = v => v >= 1000 ? (v / 1000).toFixed(1) + ' s' : v + ' ms';
+const pc = v => Math.round(v * 100) + ' %';
+const TPS = log(1, 5000), U = lin(0, 1, .01);
+
+// id, label, scale, neutral value, display, related command
+const RANGS = [[
+  { t:'Oscillator 1', c:'osc', choix:['wave', DESSINS, NOMS_O], pots:[
+    ['larg', 'Width', lin(.05, .95, .01), .5, pc, 'pwm']] },
+  { t:'Oscillator 2', c:'osc', choix:['wave2', DESSINS, NOMS_O], pots:[
+    ['demi', 'Semitones', lin(-24, 24, 1), 0, v => (v > 0 ? '+' : '') + v, 'osc2'],
+    ['fin', 'Fine', lin(-50, 50, 1), 0, v => (v > 0 ? '+' : '') + v + ' c', 'osc2'],
+    ['niv2', 'Level', U, 0, pc, 'osc2'],
+    ['ring', 'Ring', U, 0, pc, 'ring']] },
+  { t:'Mix', c:'mix', pots:[
+    ['sub', 'Sub', U, 0, pc, 'sub'],
+    ['noise', 'Noise', U, 0, pc, 'noise'],
+    ['level', 'Volume', U, .5, pc, 'level'],
+    ['master', 'Master', U, .5, pc, 'master']] },
+  { t:'LFO', c:'lfo', pots:[
+    ['lfo', 'Speed', log(.1, 20), 5, v => (+v.toFixed(v < 1 ? 2 : 1)) + ' Hz', 'lfo'],
+    ['vib', 'Vibrato', lin(0, 2, .05), 0, v => v.toFixed(2), 'vibrato'],
+    ['wah', 'Wah', lin(0, 4, .1), 0, v => v.toFixed(1), 'wah'],
+    ['pwm', 'PWM', lin(0, .45, .01), 0, pc, 'pwm']] }
+], [
+  { t:'Filter', c:'fil', choix:['mode', ['Low', 'Band', 'High'], ['low-pass', 'band-pass', 'high-pass']], pots:[
+    ['coup', 'Cutoff', log(20, 20000), 20000, v => v >= 18000 ? 'off' : v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : v + ' Hz', 'filter'],
+    ['reso', 'Resonance', U, 0, pc, 'filter']] },
+  { t:'Filter envelope', c:'fil', pots:[
+    ['fa', 'A', TPS, 5, ms, 'fenv'], ['fd', 'D', TPS, 300, ms, 'fenv'],
+    ['fs', 'S', lin(0, 100, 1), 0, v => v + ' %', 'fenv'], ['fr', 'R', TPS, 200, ms, 'fenv'],
+    ['foct', 'Octaves', lin(-6, 6, .1), 0, v => (v > 0 ? '+' : '') + v.toFixed(1), 'fenv']] },
+  { t:'Volume envelope', c:'env', pots:[
+    ['a', 'A', TPS, 5, ms, 'adsr'], ['d', 'D', TPS, 100, ms, 'adsr'],
+    ['s', 'S', lin(0, 100, 1), 70, v => v + ' %', 'adsr'], ['rel', 'R', TPS, 200, ms, 'adsr']] }
+]];
+
+const P = { wave:2, wave2:2, mode:0 }, NEUTRE = { wave:2, wave2:2, mode:0 };
+RANGS.flat().forEach(g => g.pots.forEach(p => { P[p[0]] = NEUTRE[p[0]] = p[3]; }));
+
+// Commands per voice (v = voice number, or 'v' in the macro)
+const CMD = {
+  wave:    v => `${ONDES[P.wave]} ${v} SYNTH.wave`,
+  pwm:     v => `${r(P.larg)} ${r(P.pwm)} ${v} SYNTH.pwm`,
+  osc2:    v => `${ONDES[P.wave2]} ${r(P.demi + P.fin / 100)} ${r(P.niv2)} ${v} SYNTH.osc2`,
+  ring:    v => `${r(P.ring)} ${v} SYNTH.ring`,
+  sub:     v => `${r(P.sub)} ${v} SYNTH.sub`,
+  noise:   v => `${r(P.noise)} ${v} SYNTH.noise`,
+  level:   v => `${r(P.level)} ${v} SYNTH.level`,
+  mode:    v => `${MODES[P.mode]} ${v} SYNTH.mode`,
+  filter:  v => `${r(P.coup, 0)} ${r(P.reso)} ${v} SYNTH.filter`,
+  fenv:    v => `${P.fa} ${P.fd} ${P.fs} ${P.fr} ${r(P.foct, 1)} ${v} SYNTH.fenv`,
+  adsr:    v => `${P.a} ${P.d} ${P.s} ${P.rel} ${v} SYNTH.adsr`,
+  vibrato: v => `${r(P.vib)} ${v} SYNTH.vibrato`,
+  wah:     v => `${r(P.wah, 1)} ${v} SYNTH.wah`
+};
+// Commands shared by all voices
+const GLOB = { lfo: () => `${r(P.lfo)} SYNTH.lfo`, master: () => `${r(P.master)} SYNTH.master` };
+
+const SONS = {
+  'Raw sawtooth': {},
+  'Organ': { wave:3, a:5, d:100, s:100, rel:30, coup:3000 },
+  'Bass': { a:2, d:400, s:50, rel:120, coup:150, reso:.6, fa:2, fd:350, fs:10, fr:120, foct:4 },
+  'Fat bass': { a:2, d:400, s:50, rel:120, coup:150, reso:.6, fa:2, fd:350, fs:10, fr:120, foct:4, fin:12, niv2:1, sub:.8, level:.7 },
+  'Pad': { a:600, d:500, s:80, rel:1500, coup:400, reso:.2, fa:1200, fd:1500, fs:50, fr:1500, foct:2, vib:.1 },
+  'Strings': { a:250, d:400, s:85, rel:700, coup:2500, reso:.1, fin:14, niv2:1, vib:.1, lfo:5.5 },
+  'Wah-wah': { wave:3, coup:700, reso:.8, wah:1.5, lfo:2 },
+  'Moving square': { wave:3, pwm:.4, lfo:.6, coup:3000, reso:.1 },
+  'Bell': { wave:0, wave2:0, demi:17, fin:-10, ring:.85, a:1, d:2500, s:0, rel:1800, level:.7 },
+  'Robot': { wave2:0, demi:-24, fin:-50, ring:1, coup:2500, reso:.3, level:.7 }
+};
+
+// ---------------------------------------------------------------- log
+const jr = $('journal');
+function noter(txt, cl) {
+  const bas = jr.scrollTop + jr.clientHeight >= jr.scrollHeight - 30;
+  const d = document.createElement('div'); d.textContent = txt; if (cl) d.className = cl;
+  jr.append(d); while (jr.childElementCount > 400) jr.firstChild.remove();
+  if (bas) jr.scrollTop = jr.scrollHeight;
+}
+
+// ------------------------------------------------- BLE link (NUS service)
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';   // browser -> ESP32
+const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // ESP32 -> browser
+const LIGNE_MAX = 180;         // the Forth input buffer holds 200 characters
+const enc = new TextEncoder();
+let dec, device = null, rx = null, pret = false, paquet = 20;
+let notes = [];                // sent first: [text, ...]
+let sales = new Set();         // commands whose setting has changed
+let lignes = [];               // macro being sent: nothing must be mixed in
+let occupe = false, attente = 0, delai = 0, recu = '';
+
+async function ecrire(texte) {
+  const o = enc.encode(texte);
+  for (let i = 0; i < o.length; i += paquet) {
+    if (!rx) return;
+    await rx.writeValueWithoutResponse(o.slice(i, i + paquet));
+  }
+}
+const sommeil = t => new Promise(f => setTimeout(f, t));
+
+// A line of settings is sent only once the previous one has been processed
+// ("ok" reply): fast movements never overload the board.
+function lignesReglages() {
+  const mots = [];
+  for (const c of sales) {
+    if (GLOB[c]) mots.push([GLOB[c](), 0]);
+    else for (let v = 0; v < cfg.voix; v++) mots.push([CMD[c](v), v]);
+  }
+  sales.clear();
+  mots.forEach(([m, v]) => { if (v === 0 || cfg.toutes) noter(m); });
+  const res = []; let l = '';
+  for (const [m] of mots) {
+    if (l && l.length + m.length + 1 > LIGNE_MAX) { res.push(l); l = ''; }
+    l += (l ? ' ' : '') + m;
+  }
+  if (l) res.push(l);
+  return res;
+}
+let suite = [];
+async function pomper() {
+  if (occupe) return; occupe = true;
+  try {
+    for (;;) {
+      if (attente && performance.now() > delai) attente = 0;
+      if (lignes.length) {
+        if (attente) break;
+        const l = lignes.shift(); if (pret) { attendre(); await ecrire(l + '\n'); }
+      } else if (notes.length) {
+        let l = notes.shift();
+        while (notes.length && l.length + notes[0].length + 1 < LIGNE_MAX) l += ' ' + notes.shift();
+        if (pret) { attendre(); await ecrire(l + '\n'); }
+      } else if (attente && pret) break;
+      else if (suite.length) { const l = suite.shift(); if (pret) { attendre(); await ecrire(l + '\n'); } }
+      else if (sales.size) { suite = lignesReglages(); if (!pret) { suite = []; await sommeil(60); } }
+      else break;
+    }
+  } catch (e) { noter('Sending failed: ' + e.message, 'x'); attente = 0; }
+  occupe = false;
+  if (attente) setTimeout(pomper, 60);
+}
+function attendre() { attente++; delai = performance.now() + 500; }
+
+function reception(ev) {
+  recu += dec.decode(ev.target.value, { stream: true });
+  let i;
+  while ((i = recu.search(/[\r\n]/)) >= 0) {
+    const l = recu.slice(0, i).trim(); recu = recu.slice(i + 1);
+    if (!l) continue;
+    if (/ok$/.test(l)) attente = Math.max(0, attente - 1);
+    if (/ERROR|NOT FOUND|UNDERFLOW|OVERFLOW/i.test(l)) { noter('Board: ' + l, 'x'); attente = 0; suite = []; }
+    if (veille) veille(l);
+  }
+  pomper();
+}
+let veille = null;
+function repond(motif, t) {      // waits for a reply from the board
+  return new Promise(f => { const h = setTimeout(() => { veille = null; f(null); }, t);
+    veille = l => { const m = l.match(motif); if (m) { clearTimeout(h); veille = null; f(m); } }; });
+}
+
+function etat(on, txt) {
+  $('etat').textContent = txt; $('etat').className = on ? 'on' : '';
+  $('cx').textContent = on ? 'Disconnect' : 'Connect';
+  $('envMac').disabled = $('tout').disabled = !on;
+}
+async function connecter() {
+  if (device?.gatt.connected) {
+    silence(); await sommeil(250); device.gatt.disconnect(); return;
+  }
+  if (!navigator.bluetooth) {
+    noter('Bluetooth is not available in this browser. Use Chrome or Edge, on a PC or an Android tablet.', 'x'); return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }, { namePrefix: 'ESP32' }], optionalServices: [NUS] });
+    device.ongattserverdisconnected = perdu;
+    etat(false, 'Connecting…');
+    const s = await (await device.gatt.connect()).getPrimaryService(NUS);
+    rx = await s.getCharacteristic(RX);
+    const tx = await s.getCharacteristic(TX);
+    dec = new TextDecoder(); recu = ''; attente = 0;
+    tx.oncharacteristicvaluechanged = reception;
+    await tx.startNotifications();
+    await demarrer();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') noter('Connection failed: ' + e.message, 'x');
+    perdu();
+  }
+}
+async function demarrer() {
+  // Large packets if the link accepts them, otherwise 20 bytes like bleui.html
+  paquet = 160;
+  let p = repond(/^4321\b|\s4321\b/, 1200);
+  try { await ecrire('4320 1+ . \\ ' + '-'.repeat(130) + '\n'); } catch (e) {}
+  if (!await p) { paquet = 20; await ecrire('\n'); await sommeil(300); }
+  p = repond(/SYNTH|synth.*(ok|NOT)/i, 1500);
+  noter('synth'); await ecrire('synth\n'); await sommeil(200);
+  const b = `${cfg.bck} ${cfg.lck} ${cfg.din} 44100 SYNTH.begin .`;
+  noter(b); p = repond(/(?:^|\s)(-?\d+)\s+ok$/, 2500); await ecrire(b + '\n');
+  const m = await p;
+  if (!rx) return;
+  if (!m) noter('The board did not confirm that the synthesizer started. Does its kernel include the synth vocabulary?', 'x');
+  else if (m[1] !== '0') noter('SYNTH.begin returned error ' + m[1] + '. Check the pins in Settings.', 'x');
+  attente = 0; pret = true; etat(true, 'Connected to ' + (device.name || 'the board'));
+  toutRenvoyer();
+}
+function perdu() {
+  if (pret) noter('Link closed', 's');
+  rx = null; pret = false; notes = []; suite = []; lignes = []; attente = 0; etat(false, 'Not connected');
+}
+$('cx').onclick = connecter;
+
+// --------------------------------------------------------------- sliders
+const pots = {};
+function change(cmd) { sales.add(cmd); majMacro(); garder('synthui.son', P); pomper(); }
+function poser(id) {
+  const o = pots[id], x = Math.min(1, Math.max(0, o.ech.vers(P[id])));
+  o.curs.style.bottom = x * 100 + '%'; o.val.textContent = o.aff(P[id]);
+  o.piste.setAttribute('aria-valuenow', P[id]); o.piste.setAttribute('aria-valuetext', o.val.textContent);
+}
+function regler(id, v) {
+  const o = pots[id]; v = Math.min(o.ech.b, Math.max(o.ech.a, v)); v = +v.toFixed(3);
+  if (v === P[id]) return; P[id] = v; poser(id); change(o.cmd);
+}
+function creerPot([id, lib, ech, def, aff, cmd]) {
+  const d = document.createElement('div'); d.className = 'pot';
+  d.innerHTML = `<span class="l">${lib}</span><div class="piste" role="slider" tabindex="0" aria-orientation="vertical" aria-label="${lib}" aria-valuemin="${ech.a}" aria-valuemax="${ech.b}"><div class="curs"></div></div><span class="v"></span>`;
+  const piste = d.children[1], o = pots[id] = { ech, aff, cmd, piste, curs: piste.firstChild, val: d.children[2] };
+  let ecart = 0;
+  const lire = e => { const b = piste.getBoundingClientRect(); return 1 - (e.clientY - b.top) / b.height; };
+  piste.onpointerdown = e => {
+    piste.setPointerCapture(e.pointerId); const p = lire(e), x = ech.vers(P[id]);
+    ecart = e.target === o.curs ? x - p : 0;            // grabbing the handle does not make it jump
+    if (!ecart) regler(id, ech.de(Math.min(1, Math.max(0, p)))); };
+  piste.onpointermove = e => { if (piste.hasPointerCapture(e.pointerId)) regler(id, ech.de(Math.min(1, Math.max(0, lire(e) + ecart)))); };
+  piste.ondblclick = () => regler(id, def);
+  piste.onkeydown = e => {
+    const s = { ArrowUp:1, ArrowDown:-1, PageUp:10, PageDown:-10 }[e.key];
+    if (e.key === 'Home') regler(id, ech.a); else if (e.key === 'End') regler(id, ech.b);
+    else if (s) { let v = ech.log ? ech.de(Math.min(1, Math.max(0, ech.vers(P[id]) + s / 100))) : P[id] + s * ech.pas;
+      if (ech.log && v === P[id]) v += Math.sign(s); regler(id, v); }
+    else return; e.preventDefault(); e.stopPropagation(); };
+  return d;
+}
+const choix = {};
+function poserChoix(id) { choix[id].forEach((b, i) => b.setAttribute('aria-pressed', i === P[id])); }
+RANGS.forEach(rg => {
+  const l = document.createElement('div'); l.className = 'rang';
+  rg.forEach(g => {
+    const s = document.createElement('div'); s.className = 'grp';
+    s.style.cssText = `--c:var(--${g.c});--n:${Math.max(g.pots.length, g.choix ? 2.3 : 0)}`;
+    s.innerHTML = `<h2>${g.t}</h2>`;
+    const c = document.createElement('div'); c.className = 'choix'; s.append(c);
+    if (g.choix) {
+      const [id, des, noms] = g.choix;
+      choix[id] = des.map((x, i) => { const b = document.createElement('button');
+        b.innerHTML = x[0] === 'M' ? `<svg viewBox="0 0 28 18"><path d="${x}"/></svg>` : x;
+        b.title = noms[i]; b.setAttribute('aria-label', g.t + ' : ' + noms[i]);
+        b.onclick = () => { P[id] = i; poserChoix(id); change(id === 'wave2' ? 'osc2' : id); }; c.append(b); return b; });
+    }
+    const p = document.createElement('div'); p.className = 'pots'; g.pots.forEach(x => p.append(creerPot(x))); s.append(p); l.append(s);
+  });
+  $('par').append(l);
+});
+function toutPoser() { Object.keys(pots).forEach(poser); Object.keys(choix).forEach(poserChoix); majMacro(); }
+function toutRenvoyer() { [...Object.keys(CMD), ...Object.keys(GLOB)].forEach(c => sales.add(c)); pomper(); }
+$('tout').onclick = toutRenvoyer;
+
+$('sons').innerHTML = '<option value="">Choose…</option>' + Object.keys(SONS).map(s => `<option>${s}</option>`).join('');
+$('sons').onchange = e => {
+  if (!e.target.value) return;
+  const m = P.master; Object.assign(P, NEUTRE, SONS[e.target.value], { master: m });
+  toutPoser(); garder('synthui.son', P); toutRenvoyer(); e.target.blur();
+};
+
+// ----------------------------------------------------------------------- macro
+function nomMacro() { return $('nom').value.trim().replace(/\s+/g, '-') || 'my-sound'; }
+function texteMacro() {
+  const n = nomMacro();
+  return [`: ${n} { v -- }`,
+    ...['wave', 'pwm', 'osc2', 'ring', 'sub', 'noise', 'level', 'mode', 'filter', 'fenv', 'adsr', 'vibrato', 'wah'].map(c => '    ' + CMD[c]('v')),
+    `    ${GLOB.lfo()}`, '  ;'];
+}
+function majMacro() {
+  $('macro').textContent = texteMacro().join('\n') + `\n\n\\ usage, voice 0:  0 ${nomMacro()}`;
+}
+$('nom').oninput = majMacro;
+function bref(b, t) { const x = b.textContent; b.textContent = t; setTimeout(() => b.textContent = x, 1300); }
+$('copier').onclick = async e => {
+  const t = texteMacro().join('\n') + '\n'; let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch (x) {
+    const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); ok = document.execCommand('copy'); a.remove(); }
+  bref(e.target, ok ? 'Copied' : 'Failed');
+};
+$('fichier').onclick = () => {
+  const n = nomMacro(), f = n.replace(/[^\w.-]/g, '_') + '.fs', d = new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' });
+  const t = [`\\ ${f} - sound created with synthui_EN.html on ${d}`, `\\ usage, voice 0:  0 ${n}`, '', `RECORDFILE /spiffs/${f}`,
+    'synth definitions', '', ...texteMacro(), '', 'forth definitions', '', `cr ." /spiffs/${f} loaded "`, '<EOF>', ''].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = f; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('envMac').onclick = e => {
+  silence(); const m = texteMacro(); lignes.push(...m); m.forEach(l => noter(l)); pomper(); bref(e.target, 'Sent'); onglet(false);
+};
+function onglet(mac) {
+  $('oMac').setAttribute('aria-selected', mac); $('oCmd').setAttribute('aria-selected', !mac);
+  $('vueMacro').hidden = !mac; jr.hidden = mac; $('effacer').hidden = mac; if (!mac) jr.scrollTop = jr.scrollHeight;
+}
+$('oCmd').onclick = () => onglet(false); $('oMac').onclick = () => onglet(true);
+$('effacer').onclick = () => jr.textContent = '';
+
+// ------------------------------------------------------------------------ voices
+let voix = [], tour = 0;                 // { note, t } per voice
+const tenues = new Map();                // note -> voice
+function raz() { voix = Array.from({ length: cfg.voix }, () => ({ note: null, t: 0 })); tenues.clear(); }
+function envoyerNote(txt) { noter(txt, 'n'); notes.push(txt); pomper(); }
+function jouer(n) {
+  if (tenues.has(n)) return;
+  let v = 0;                             // oldest free voice, otherwise the oldest one
+  const cout = x => (x.note === null ? 0 : 1e9) + x.t;
+  voix.forEach((x, i) => { if (cout(x) < cout(voix[v])) v = i; });
+  if (voix[v].note !== null) { allumer(voix[v].note, false); tenues.delete(voix[v].note); }
+  voix[v] = { note: n, t: ++tour }; tenues.set(n, v); allumer(n, true);
+  envoyerNote(`${r(440 * Math.pow(2, (n - 69) / 12))} ${v} SYNTH.freq ${v} SYNTH.on`);
+}
+function relacher(n) {
+  const v = tenues.get(n); allumer(n, false); if (v === undefined) return;
+  tenues.delete(n); voix[v] = { note: null, t: ++tour }; envoyerNote(`${v} SYNTH.off`);
+}
+function silence() {
+  notes = []; [...tenues.keys()].forEach(n => allumer(n, false)); raz(); doigts.clear(); touches.clear();
+  envoyerNote(voix.map((_, v) => `${v} SYNTH.off`).join(' '));
+}
+$('silence').onclick = silence;
+
+// --------------------------------------------------------------------- keyboard
+const NOIRES = [1, 3, 6, 8, 10], cla = $('cla'), doigts = new Map(), touches = new Map();
+const allumer = (n, on) => cla.querySelector(`[data-n="${n}"]`)?.classList.toggle('on', on);
+function dessiner() {
+  cla.textContent = ''; const nb = cfg.oct * 7 + 1; let b = 0;
+  for (let i = 0; i <= cfg.oct * 12; i++) {
+    const n = cfg.base + i, noire = NOIRES.includes(i % 12), d = document.createElement('div');
+    d.className = 't ' + (noire ? 'k' : 'b'); d.dataset.n = n;
+    if (noire) { d.style.left = (b - .31) / nb * 100 + '%'; d.style.width = .62 / nb * 100 + '%'; }
+    else { d.style.left = b / nb * 100 + '%'; d.style.width = 100 / nb + '%'; b++; if (i % 12 === 0) d.textContent = 'C' + (n / 12 - 1); }
+    cla.append(d);
+  }
+  $('moins').disabled = cfg.base <= 24; $('plus').disabled = cfg.base + cfg.oct * 12 >= 108;
+}
+const sous = e => { const n = document.elementFromPoint(e.clientX, e.clientY)?.dataset?.n; return n ? +n : null; };
+cla.onpointerdown = e => { e.preventDefault(); cla.setPointerCapture(e.pointerId); const n = sous(e); doigts.set(e.pointerId, n); if (n !== null) jouer(n); };
+cla.onpointermove = e => { if (!doigts.has(e.pointerId)) return; const n = sous(e), o = doigts.get(e.pointerId);
+  if (n !== o) { if (o !== null) relacher(o); doigts.set(e.pointerId, n); if (n !== null) jouer(n); } };
+cla.onpointerup = cla.onpointercancel = e => { const o = doigts.get(e.pointerId); doigts.delete(e.pointerId); if (o != null) relacher(o); };
+cla.oncontextmenu = e => e.preventDefault();
+function octave(s) { silence(); cfg.base = Math.min(108 - cfg.oct * 12, Math.max(24, cfg.base + s * 12)); garder('synthui.cfg', cfg); dessiner(); }
+$('moins').onclick = () => octave(-1); $('plus').onclick = () => octave(1);
+
+// PC keyboard, by key position (QWERTY: a w s e d f t g y h u j k o l p ;)
+const PC = ['KeyA','KeyW','KeyS','KeyE','KeyD','KeyF','KeyT','KeyG','KeyY','KeyH','KeyU','KeyJ','KeyK','KeyO','KeyL','KeyP','Semicolon'];
+const saisie = e => /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $('dlg').open;
+onkeydown = e => {
+  if (saisie(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'ArrowLeft' && !$('moins').disabled) return octave(-1);
+  if (e.key === 'ArrowRight' && !$('plus').disabled) return octave(1);
+  const i = PC.indexOf(e.code); if (i < 0 || e.repeat || touches.has(e.code)) return;
+  touches.set(e.code, cfg.base + i); jouer(cfg.base + i);
+};
+onkeyup = e => { const n = touches.get(e.code); if (n !== undefined) { touches.delete(e.code); relacher(n); } };
+onblur = () => { if (tenues.size) silence(); };
+
+// ------------------------------------------------------------------- settings
+$('regl').onclick = () => { $('pB').value = cfg.bck; $('pL').value = cfg.lck; $('pD').value = cfg.din; $('pV').value = cfg.voix; $('pO').value = cfg.oct; $('pT').checked = cfg.toutes; $('dlg').showModal(); };
+$('dlg').onclose = () => {
+  const br = [cfg.bck, cfg.lck, cfg.din].join(), av = cfg.voix; silence();
+  const nb = (id, d) => { const v = parseInt($(id).value, 10); return v >= 0 && v <= 48 ? v : d; };
+  cfg.bck = nb('pB', cfg.bck); cfg.lck = nb('pL', cfg.lck); cfg.din = nb('pD', cfg.din); cfg.voix = +$('pV').value; cfg.oct = +$('pO').value; cfg.toutes = $('pT').checked;
+  cfg.base = Math.min(108 - cfg.oct * 12, cfg.base); garder('synthui.cfg', cfg); raz(); dessiner();
+  if (pret && br !== [cfg.bck, cfg.lck, cfg.din].join()) { pret = false; demarrer(); } else if (cfg.voix > av) toutRenvoyer();
+};
+
+const garde = lire('synthui.son'); for (const k in P) if (typeof garde[k] === 'number' && isFinite(garde[k])) P[k] = garde[k];
+raz(); dessiner(); toutPoser();
+noter('On the board, run the word bleui, then tap Connect.', 's');
+noter('Without a board, commands are shown here but not transmitted.', 's');
+</script>
+</body>
+</html>
