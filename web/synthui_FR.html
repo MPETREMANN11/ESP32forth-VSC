@@ -19,11 +19,11 @@ button,select,input{font:inherit;color:var(--txt);background:#2c343c;border:1px 
 button{cursor:pointer}button:hover:not(:disabled){border-color:var(--osc)}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--osc);outline-offset:2px}
 .zone{background:var(--pan);border:1px solid var(--trait);border-radius:10px;min-width:0;min-height:0}
-#logo{grid-area:logo;padding:10px 12px;display:grid;gap:8px}
-#dessin{display:grid;grid-template-columns:54px 1fr 54px;align-items:center;gap:8px}
+#logo{grid-area:logo;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#dessin{display:grid;grid-template-columns:54px minmax(0,1fr) 54px;align-items:center;gap:8px}
 #dessin svg{display:block;width:100%;height:78px}
 .oct{height:64px;padding:0;background:none;border:0}.oct svg{width:100%;height:100%}.oct path{fill:var(--osc);stroke:var(--osc);stroke-width:6;stroke-linejoin:round}.oct:active path{fill:#ffd08a}.oct:disabled path{fill:#48535e;stroke:#48535e}
-#liaison{display:flex;gap:8px;align-items:center}#etat{flex:1;font-size:13px;color:var(--err);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#etat.on{color:var(--env)}
+#liaison{display:flex;gap:8px;align-items:center}#etat{flex:1;min-width:0;font-size:13px;color:var(--err);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#etat.on{color:var(--env)}
 #cmd{grid-area:cmd;display:flex;flex-direction:column;overflow:hidden}
 .barre{display:flex;gap:6px;padding:8px;align-items:center;flex-wrap:wrap}.barre .e{flex:1}
 .onglet[aria-selected=true]{background:var(--osc);border-color:var(--osc);color:#1b1408;font-weight:600}
@@ -41,6 +41,7 @@ button{cursor:pointer}button:hover:not(:disabled){border-color:var(--osc)}button
 .pots{flex:1;display:flex;justify-content:space-evenly;min-height:0}
 .pot{flex:1 1 0;max-width:86px;min-width:0;display:flex;flex-direction:column;align-items:center}
 .pot .l{font-size:12px;color:var(--doux);white-space:nowrap}.pot .v{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pot.inactif{opacity:.35;pointer-events:none}
 .piste{flex:1;width:100%;max-width:48px;position:relative;touch-action:none;cursor:ns-resize;margin:9px 0;min-height:60px}
 .piste::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:6px;margin-left:-3px;border-radius:3px;background:#0b0e10;box-shadow:inset 0 0 0 1px #3a444d}
 .curs{position:absolute;left:50%;width:36px;max-width:90%;height:18px;transform:translate(-50%,50%);border-radius:4px;background:linear-gradient(#5b6670,#39424a);border:1px solid #0b0e10}
@@ -51,7 +52,7 @@ button{cursor:pointer}button:hover:not(:disabled){border-color:var(--osc)}button
 .k{height:60%;z-index:2;background:linear-gradient(#3a4046,#0d0f11);border:1px solid #000;border-top:0}
 .b.on{background:linear-gradient(#f5c06a,#ffdfa8)}.k.on{background:linear-gradient(#f0a030,#a56a14)}
 dialog{background:var(--pan);color:var(--txt);border:1px solid #48535e;border-radius:10px;padding:18px;max-width:430px}dialog::backdrop{background:#000a}dialog label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:8px 0}dialog input{width:6em}dialog p{color:var(--doux);margin:10px 0}
-@media (max-width:1150px){.pot .l,.pot .v{font-size:11px}}
+@media (max-width:1150px){.pot .l,.pot .v{font-size:11px}#liaison button{padding:6px 7px;font-size:13px}#etat{font-size:12px;white-space:normal;line-height:1.2}}
 @media (max-height:700px){#dessin svg{height:56px}.oct{height:50px}.choix{height:27px}}
 </style>
 </head>
@@ -154,7 +155,11 @@ const RANGS = [[
     ['foct', 'Octaves', lin(-6, 6, .1), 0, v => (v > 0 ? '+' : '') + v.toFixed(1), 'fenv']] },
   { t:'Enveloppe du volume', c:'env', pots:[
     ['a', 'A', TPS, 5, ms, 'adsr'], ['d', 'D', TPS, 100, ms, 'adsr'],
-    ['s', 'S', lin(0, 100, 1), 70, v => v + ' %', 'adsr'], ['rel', 'R', TPS, 200, ms, 'adsr']] }
+    ['s', 'S', lin(0, 100, 1), 70, v => v + ' %', 'adsr'], ['rel', 'R', TPS, 200, ms, 'adsr']] },
+  { t:'Effets', c:'mix', pots:[
+    ['chorus', 'Chorus', U, 0, pc, 'chorus'],
+    ['reverb', 'Réverb', U, 0, pc, 'reverb'],
+    ['duree', 'Durée', log(.2, 10), 2, v => (+v.toFixed(1)) + ' s', 'room']] }
 ]];
 
 const P = { wave:2, wave2:2, mode:0 }, NEUTRE = { wave:2, wave2:2, mode:0 };
@@ -174,10 +179,14 @@ const CMD = {
   fenv:    v => `${P.fa} ${P.fd} ${P.fs} ${P.fr} ${r(P.foct, 1)} ${v} SYNTH.fenv`,
   adsr:    v => `${P.a} ${P.d} ${P.s} ${P.rel} ${v} SYNTH.adsr`,
   vibrato: v => `${r(P.vib)} ${v} SYNTH.vibrato`,
-  wah:     v => `${r(P.wah, 1)} ${v} SYNTH.wah`
+  wah:     v => `${r(P.wah, 1)} ${v} SYNTH.wah`,
+  chorus:  v => `${r(P.chorus)} ${v} SYNTH.chorus`,
+  reverb:  v => `${r(P.reverb)} ${v} SYNTH.reverb`
 };
+// Effets absents des noyaux plus anciens : vérifié à la connexion
+let avecChorus = true, avecReverb = true;
 // Commandes communes à toutes les voix
-const GLOB = { lfo: () => `${r(P.lfo)} SYNTH.lfo`, master: () => `${r(P.master)} SYNTH.master` };
+const GLOB = { lfo: () => `${r(P.lfo)} SYNTH.lfo`, room: () => `${r(P.duree, 1)} 0.5e SYNTH.reverb-room`, master: () => `${r(P.master)} SYNTH.master` };
 
 const SONS = {
   'Dent de scie brute': {},
@@ -226,6 +235,8 @@ const sommeil = t => new Promise(f => setTimeout(f, t));
 // (réponse « ok ») : les mouvements rapides ne saturent jamais la carte.
 function lignesReglages() {
   const mots = [];
+  if (!avecChorus) sales.delete('chorus');
+  if (!avecReverb) { sales.delete('reverb'); sales.delete('room'); }
   for (const c of sales) {
     if (GLOB[c]) mots.push([GLOB[c](), 0]);
     else for (let v = 0; v < cfg.voix; v++) mots.push([CMD[c](v), v]);
@@ -324,6 +335,13 @@ async function demarrer() {
   if (!rx) return;
   if (!m) noter('La carte n\'a pas confirmé le démarrage du synthétiseur. Son noyau contient-il le vocabulaire synth ?', 'x');
   else if (m[1] !== '0') noter('SYNTH.begin a renvoyé l\'erreur ' + m[1] + '. Vérifiez les broches dans Réglages.', 'x');
+  p = repond(/(?:^|\s)(-?\d+)\s+ok$/, 1500); await ecrire('DEFINED? SYNTH.chorus 0= 2* 3 + DEFINED? SYNTH.reverb 0= + .\n');
+  const k = await p; if (!rx) return;
+  const n = k ? +k[1] : 3;                  // 3 : les deux effets, 2 : chorus seul, 0 : aucun
+  avecChorus = n >= 2; avecReverb = n === 3 || n === 1;
+  [['chorus', avecChorus], ['reverb', avecReverb], ['duree', avecReverb]].forEach(([x, ok]) => pots[x].piste.parentNode.classList.toggle('inactif', !ok));
+  majMacro();
+  if (!avecChorus || !avecReverb) noter('Cette version d\'ESP32forth n\'a pas tous les effets : les potentiomètres grisés sont désactivés.', 's');
   attente = 0; pret = true; etat(true, 'Connecté à ' + (device.name || 'la carte'));
   toutRenvoyer();
 }
@@ -401,8 +419,8 @@ function nomMacro() { return $('nom').value.trim().replace(/\s+/g, '-') || 'mon-
 function texteMacro() {
   const n = nomMacro();
   return [`: ${n} { v -- }`,
-    ...['wave', 'pwm', 'osc2', 'ring', 'sub', 'noise', 'level', 'mode', 'filter', 'fenv', 'adsr', 'vibrato', 'wah'].map(c => '    ' + CMD[c]('v')),
-    `    ${GLOB.lfo()}`, '  ;'];
+    ...['wave', 'pwm', 'osc2', 'ring', 'sub', 'noise', 'level', 'mode', 'filter', 'fenv', 'adsr', 'vibrato', 'wah', ...(avecChorus ? ['chorus'] : []), ...(avecReverb ? ['reverb'] : [])].map(c => '    ' + CMD[c]('v')),
+    `    ${GLOB.lfo()}`, ...(avecReverb ? [`    ${GLOB.room()}`] : []), '  ;'];
 }
 function majMacro() {
   $('macro').textContent = texteMacro().join('\n') + `\n\n\\ utilisation, voix 0 :  0 ${nomMacro()}`;
