@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32forth - drum machine</title>
+<!--
+  drumui_EN.html - drum machine for the ESP32forth synthesizer
+  Link    : Bluetooth BLE, like synthui_EN.html (run the word bleui on the board)
+  Board   : ESP32forth VSC with a synth.h that includes SYNTH.penv, SYNTH.burst and SYNTH.reset
+  Browser : Chrome or Edge, on a PC or an Android tablet
+  The beat is kept by the board (Forth task dr-task), not by this page.
+-->
+<style>
+:root{--fond:#15191d;--pan:#20262c;--pan2:#191e23;--trait:#343d46;--txt:#e9e4d8;--doux:#9aa5ae;--acc:#f0a030;--ok:#62bd84;--bleu:#5aaee6;--err:#ff8a7a;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{height:100dvh;min-width:960px;min-height:560px;display:grid;grid-template-columns:minmax(280px,27%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"logo barre" "cmd grille";gap:8px;padding:8px;background:var(--fond);color:var(--txt);font:14px/1.35 system-ui,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+button,select,input{font:inherit;color:var(--txt);background:#2c343c;border:1px solid #48535e;border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}[hidden]{display:none!important}
+.zone{background:var(--pan);border:1px solid var(--trait);border-radius:10px;min-width:0;min-height:0}
+#logo{grid-area:logo;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:space-between}#logo svg{display:block;width:100%;height:60px}
+#liaison{display:flex;gap:8px;align-items:center}#etat{flex:1;min-width:0;font-size:12.5px;line-height:1.2;color:var(--err)}#etat.on{color:var(--ok)}
+#cmd{grid-area:cmd;display:flex;flex-direction:column;overflow:hidden}
+.outils{display:flex;gap:6px;padding:8px;align-items:center;flex-wrap:wrap}.e{flex:1}
+.onglet[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:#1b1408;font-weight:600}
+.texte{flex:1;margin:0;padding:8px 10px;overflow:auto;background:var(--pan2);font:12.5px/1.5 ui-monospace,Consolas,"Roboto Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#journal .x{color:var(--err)}#journal .s{color:#8b969f;font-style:italic}
+#vueMacro{flex:1;display:flex;flex-direction:column;min-height:0}#nom{width:9.5em;user-select:text}
+#barre{grid-area:barre;display:flex;align-items:center;gap:18px;padding:10px 16px;flex-wrap:wrap}
+#marche{width:92px;height:84px;padding:0;border-radius:12px;display:grid;place-items:center;border-width:2px}
+#marche svg{width:54px;height:54px}#marche path{fill:var(--ok)}#marche rect{fill:#ff4b3e}#marche .carre{display:none}
+#marche[aria-pressed=true]{border-color:#ff4b3e}#marche[aria-pressed=true] .fleche{display:none}#marche[aria-pressed=true] .carre{display:block}
+.regl{display:grid;gap:4px;min-width:120px;flex:1;max-width:230px}.regl span{display:flex;justify-content:space-between;gap:8px;color:var(--doux);font-size:13px}.regl output{white-space:nowrap;color:var(--txt);font-variant-numeric:tabular-nums}
+.regl.t{max-width:300px}.regl.t output{font-size:17px;font-weight:600}
+input[type=range]{width:100%;height:26px;padding:0;background:none;border:0;accent-color:var(--acc);cursor:pointer;margin:0}
+/* grid: colors from Marc's sketch */
+#grille{grid-area:grille;display:grid;grid-template-columns:minmax(290px,34%) minmax(0,1fr);grid-template-rows:18px repeat(8,minmax(0,1fr));background:#333;overflow:hidden;row-gap:6px;padding:8px 8px 8px 0}
+.tete{background:#666;margin:-8px 0 -6px;grid-column:1}
+.ins{background:#666;grid-column:1;display:grid;grid-template-columns:minmax(0,1fr) 70px 36px;gap:6px;align-items:center;padding:0 8px;margin-bottom:-6px;padding-bottom:6px}
+.ins:last-of-type{margin-bottom:-8px;padding-bottom:8px}
+.ins select{background:#ececec;color:#111;border:1px solid #000;border-radius:3px;height:min(100%,40px);padding:0 6px;min-width:0;width:100%}
+.ins select.vide{color:#555}.ins input{accent-color:#ffb347}.ins output{font-size:12px;text-align:right;font-variant-numeric:tabular-nums;color:#fff}
+.pas{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));column-gap:5px;padding-left:10px;touch-action:none}
+.pas>*:nth-child(4n+5){margin-left:5px;position:relative}.pas>*:nth-child(4n+5)::before{content:"";position:absolute;left:-7px;top:-4px;bottom:-4px;width:2px;background:#999;pointer-events:none}
+.led{background:#800000;border-radius:2px;margin:3px 0}.led.on{background:#ff2a2a;box-shadow:0 0 9px 1px #ff2a2aaa}
+.case{background:#999;border:0;border-radius:3px;padding:0;min-width:0;height:100%}.case[aria-pressed=true]{background:#fff;box-shadow:0 0 0 1px #fff}.case.joue{outline:2px solid #ff2a2a;outline-offset:1px}
+.pas.vide .case{background:#6c6c6c}.pas.vide .case[aria-pressed=true]{background:#b9b9b9}
+dialog{background:var(--pan);color:var(--txt);border:1px solid #48535e;border-radius:10px;padding:18px;max-width:420px}dialog::backdrop{background:#000a}dialog label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:8px 0}dialog input{width:6em}
+@media (max-width:1150px){#liaison button{padding:6px 7px;font-size:13px}.ins{grid-template-columns:minmax(0,1fr) 54px 33px}.pas{column-gap:4px}#barre{gap:12px;padding:8px 12px}#marche{width:76px;height:70px}}
+</style>
+</head>
+<body>
+
+<section class="zone" id="logo">
+  <svg viewBox="0 0 250 64" role="img" aria-label="ESP32forth Drums">
+    <g fill="#999"><rect x="8" y="6" width="22" height="16" rx="2" fill="#fff"/><rect x="34" y="6" width="22" height="16" rx="2"/><rect x="60" y="6" width="22" height="16" rx="2"/><rect x="86" y="6" width="22" height="16" rx="2" fill="#fff"/><rect x="116" y="6" width="22" height="16" rx="2" fill="#f0a030"/><rect x="142" y="6" width="22" height="16" rx="2"/><rect x="168" y="6" width="22" height="16" rx="2" fill="#fff"/><rect x="194" y="6" width="22" height="16" rx="2"/><rect x="220" y="6" width="22" height="16" rx="2"/></g>
+    <text x="125" y="51" text-anchor="middle" font-size="22" font-weight="700" fill="#e9e4d8" font-family="inherit">ESP32forth Drums</text>
+  </svg>
+  <div id="liaison"><button id="cx">Connect</button><span id="etat">Not connected</span><button id="regl">Settings</button></div>
+</section>
+
+<section class="zone" id="barre">
+  <button id="marche" aria-pressed="false" aria-label="Start"><svg viewBox="0 0 54 54"><path class="fleche" d="M12 5v44l37-22z"/><rect class="carre" x="8" y="8" width="38" height="38" rx="3"/></svg></button>
+  <label class="regl t"><span>Tempo <output id="vTempo"></output></span><input type="range" id="tempo" min="40" max="220" step="1"></label>
+  <label class="regl"><span>Volume <output id="vGen"></output></span><input type="range" id="gen" min="0" max="100" step="1"></label>
+  <label class="regl"><span>Reverb <output id="vRev"></output></span><input type="range" id="rev" min="0" max="100" step="1"></label>
+  <span class="e"></span>
+  <select id="rythmes" aria-label="Starting rhythm"></select>
+  <button id="vider">Clear the grid</button>
+</section>
+
+<section class="zone" id="cmd">
+  <div class="outils" role="tablist">
+    <button class="onglet" role="tab" id="oCmd" aria-selected="true">Commands</button>
+    <button class="onglet" role="tab" id="oMac" aria-selected="false">Macro</button>
+    <span class="e"></span><button id="effacer">Clear</button>
+  </div>
+  <div class="texte" id="journal" role="log" aria-label="Transmitted commands"></div>
+  <div id="vueMacro" hidden>
+    <pre class="texte" id="macro"></pre>
+    <div class="outils"><label>Name <input id="nom" value="my-rhythm" maxlength="24" spellcheck="false" autocapitalize="off"></label>
+      <button id="copier">Copy</button><button id="fichier">.fs file</button><button id="envMac" disabled>Send to board</button></div>
+  </div>
+</section>
+
+<section class="zone" id="grille" aria-label="16-step grid"></section>
+
+<dialog id="dlg"><form method="dialog">
+  <strong>Settings</strong>
+  <label>BCK pin <input type="number" id="pB" min="0" max="48"></label>
+  <label>LCK pin <input type="number" id="pL" min="0" max="48"></label>
+  <label>DIN pin <input type="number" id="pD" min="0" max="48"></label>
+  <button value="ok">Close</button>
+</form></dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function lire(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
+function garder(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+const cfg = Object.assign({ bck:5, lck:6, din:7 }, lire('drumui.cfg'));
+
+// ------------------------------------------------------------- instruments
+// n: name, f: family, l: nominal level, c: commands (v = voice number)
+const INS = [
+{"n": "Bass drum", "f": "Bass drums", "l": 0.83, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "50e v SYNTH.freq", "24e 90 v SYNTH.penv", "1 450 0 450 v SYNTH.adsr"]},
+{"n": "Long bass drum", "f": "Bass drums", "l": 0.72, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "45e v SYNTH.freq", "16e 80 v SYNTH.penv", "1 1400 0 1400 v SYNTH.adsr"]},
+{"n": "Punchy bass drum", "f": "Bass drums", "l": 0.79, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "52e v SYNTH.freq", "31e 100 v SYNTH.penv", "0.05e v SYNTH.noise", "1 550 0 550 v SYNTH.adsr"]},
+{"n": "Dry bass drum", "f": "Bass drums", "l": 1.4, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "62e v SYNTH.freq", "24e 60 v SYNTH.penv", "1500e 0.1e v SYNTH.filter", "1 200 0 200 v SYNTH.adsr"]},
+{"n": "Techno bass drum", "f": "Bass drums", "l": 0.77, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "48e v SYNTH.freq", "43e 140 v SYNTH.penv", "0.25e v SYNTH.sub", "1 600 0 600 v SYNTH.adsr"]},
+{"n": "Soft bass drum", "f": "Bass drums", "l": 0.94, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "56e v SYNTH.freq", "8e 70 v SYNTH.penv", "4 380 0 380 v SYNTH.adsr"]},
+{"n": "Snare drum", "f": "Snares", "l": 0.6, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "185e v SYNTH.freq", "8e 50 v SYNTH.penv", "0.72e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "170e 0.1e v SYNTH.filter", "1 260 0 260 v SYNTH.adsr"]},
+{"n": "Analog snare", "f": "Snares", "l": 0.73, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "178e v SYNTH.freq", "WAVE_SINE 10.5e 0.6e v SYNTH.osc2", "0.6e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "150e 0e v SYNTH.filter", "1 220 0 220 v SYNTH.adsr"]},
+{"n": "Cracking snare", "f": "Snares", "l": 1.02, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "205e v SYNTH.freq", "14e 50 v SYNTH.penv", "0.78e v SYNTH.noise", "3000e 0.1e v SYNTH.filter", "1 260 0 260 1.6e v SYNTH.fenv", "1 330 0 330 v SYNTH.adsr"]},
+{"n": "Muted snare", "f": "Snares", "l": 1.09, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "225e v SYNTH.freq", "6e 30 v SYNTH.penv", "0.6e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "300e 0.1e v SYNTH.filter", "1 110 0 110 v SYNTH.adsr"]},
+{"n": "Brushes", "f": "Snares", "l": 0.91, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "200e v SYNTH.freq", "1e v SYNTH.noise", "FILTER_BP v SYNTH.mode", "4200e 0.1e v SYNTH.filter", "14 300 0 300 v SYNTH.adsr"]},
+{"n": "Snare roll", "f": "Snares", "l": 0.6, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "190e v SYNTH.freq", "8e 40 v SYNTH.penv", "0.72e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "170e 0.1e v SYNTH.filter", "3 42 v SYNTH.burst", "1 200 0 200 v SYNTH.adsr"]},
+{"n": "Rim shot", "f": "Snares", "l": 2.26, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "455e v SYNTH.freq", "WAVE_TRIANGLE 23e 1e v SYNTH.osc2", "FILTER_BP v SYNTH.mode", "1700e 0.35e v SYNTH.filter", "1 60 0 60 v SYNTH.adsr"]},
+{"n": "Hand clap", "f": "Hands", "l": 2.17, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "200e v SYNTH.freq", "1e v SYNTH.noise", "FILTER_BP v SYNTH.mode", "1250e 0.35e v SYNTH.filter", "3 11 v SYNTH.burst", "1 330 0 330 v SYNTH.adsr"]},
+{"n": "Dry clap", "f": "Hands", "l": 2.73, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "200e v SYNTH.freq", "1e v SYNTH.noise", "FILTER_BP v SYNTH.mode", "1700e 0.35e v SYNTH.filter", "2 9 v SYNTH.burst", "1 130 0 130 v SYNTH.adsr"]},
+{"n": "Finger snap", "f": "Hands", "l": 2.03, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "2300e v SYNTH.freq", "0.75e v SYNTH.noise", "FILTER_BP v SYNTH.mode", "2400e 0.6e v SYNTH.filter", "1 8 v SYNTH.burst", "1 110 0 110 v SYNTH.adsr"]},
+{"n": "Closed hi-hat", "f": "Hi-hats", "l": 0.97, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "541e v SYNTH.freq", "WAVE_SQUARE 8.2e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.7e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "8000e 0.25e v SYNTH.filter", "1 75 0 75 v SYNTH.adsr"]},
+{"n": "Pedal hi-hat", "f": "Hi-hats", "l": 0.62, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "541e v SYNTH.freq", "WAVE_SQUARE 8.2e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.75e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "6200e 0.2e v SYNTH.filter", "3 130 0 130 v SYNTH.adsr"]},
+{"n": "Half-open hi-hat", "f": "Hi-hats", "l": 0.5, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "541e v SYNTH.freq", "WAVE_SQUARE 8.2e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.7e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "7600e 0.25e v SYNTH.filter", "1 290 0 290 v SYNTH.adsr"]},
+{"n": "Open hi-hat", "f": "Hi-hats", "l": 0.36, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "541e v SYNTH.freq", "WAVE_SQUARE 8.2e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.7e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "7200e 0.25e v SYNTH.filter", "1 650 0 650 v SYNTH.adsr"]},
+{"n": "Crash cymbal", "f": "Cymbals", "l": 0.21, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "317e v SYNTH.freq", "WAVE_SQUARE 7.3e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.82e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "4200e 0.1e v SYNTH.filter", "1 2300 0 2300 v SYNTH.adsr"]},
+{"n": "Splash cymbal", "f": "Cymbals", "l": 0.26, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "420e v SYNTH.freq", "WAVE_SQUARE 7.3e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.82e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "5800e 0.1e v SYNTH.filter", "1 900 0 900 v SYNTH.adsr"]},
+{"n": "Ride cymbal", "f": "Cymbals", "l": 0.4, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "587e v SYNTH.freq", "WAVE_SQUARE 7.3e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.45e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "6800e 0.3e v SYNTH.filter", "1 1500 0 1500 v SYNTH.adsr"]},
+{"n": "Ride bell", "f": "Cymbals", "l": 0.25, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "1180e v SYNTH.freq", "WAVE_SINE 8.7e 0.5e v SYNTH.osc2", "0.4e v SYNTH.ring", "1 1300 0 1300 v SYNTH.adsr"]},
+{"n": "China cymbal", "f": "Cymbals", "l": 0.65, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "353e v SYNTH.freq", "WAVE_SQUARE 5.6e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.7e v SYNTH.noise", "FILTER_BP v SYNTH.mode", "3800e 0.3e v SYNTH.filter", "1 1300 0 1300 v SYNTH.adsr"]},
+{"n": "Low tom", "f": "Toms", "l": 0.58, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "82e v SYNTH.freq", "8e 140 v SYNTH.penv", "0.06e v SYNTH.noise", "1400e 0.1e v SYNTH.filter", "1 620 0 620 v SYNTH.adsr"]},
+{"n": "Mid tom", "f": "Toms", "l": 0.57, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "122e v SYNTH.freq", "8e 140 v SYNTH.penv", "0.06e v SYNTH.noise", "1400e 0.1e v SYNTH.filter", "1 520 0 520 v SYNTH.adsr"]},
+{"n": "High tom", "f": "Toms", "l": 0.6, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "176e v SYNTH.freq", "8e 140 v SYNTH.penv", "0.06e v SYNTH.noise", "1400e 0.1e v SYNTH.filter", "1 430 0 430 v SYNTH.adsr"]},
+{"n": "Floor tom", "f": "Toms", "l": 0.44, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "62e v SYNTH.freq", "9e 180 v SYNTH.penv", "0.04e v SYNTH.noise", "1 800 0 800 v SYNTH.adsr"]},
+{"n": "Electronic tom", "f": "Toms", "l": 0.54, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "105e v SYNTH.freq", "24e 330 v SYNTH.penv", "0.08e v SYNTH.noise", "1 480 0 480 v SYNTH.adsr"]},
+{"n": "Low conga", "f": "Percussion", "l": 0.54, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "178e v SYNTH.freq", "5e 45 v SYNTH.penv", "WAVE_SINE 19e 0.2e v SYNTH.osc2", "1 330 0 330 v SYNTH.adsr"]},
+{"n": "High conga", "f": "Percussion", "l": 0.6, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "285e v SYNTH.freq", "5e 40 v SYNTH.penv", "WAVE_SINE 19e 0.2e v SYNTH.osc2", "1 240 0 240 v SYNTH.adsr"]},
+{"n": "Muted conga", "f": "Percussion", "l": 1.28, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "330e v SYNTH.freq", "7e 25 v SYNTH.penv", "0.12e v SYNTH.noise", "1 75 0 75 v SYNTH.adsr"]},
+{"n": "Low bongo", "f": "Percussion", "l": 0.73, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "330e v SYNTH.freq", "5e 30 v SYNTH.penv", "WAVE_SINE 16e 0.25e v SYNTH.osc2", "1 160 0 160 v SYNTH.adsr"]},
+{"n": "High bongo", "f": "Percussion", "l": 0.82, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "480e v SYNTH.freq", "5e 25 v SYNTH.penv", "WAVE_SINE 16e 0.25e v SYNTH.osc2", "1 120 0 120 v SYNTH.adsr"]},
+{"n": "Timbale", "f": "Percussion", "l": 0.69, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "390e v SYNTH.freq", "4e 40 v SYNTH.penv", "WAVE_TRIANGLE 10.3e 0.6e v SYNTH.osc2", "0.12e v SYNTH.noise", "1 380 0 380 v SYNTH.adsr"]},
+{"n": "Claves", "f": "Percussion", "l": 0.7, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "2480e v SYNTH.freq", "1 70 0 70 v SYNTH.adsr"]},
+{"n": "Cowbell", "f": "Percussion", "l": 0.93, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "562e v SYNTH.freq", "WAVE_SQUARE 7.05e 1e v SYNTH.osc2", "FILTER_BP v SYNTH.mode", "1800e 0.35e v SYNTH.filter", "1 340 0 340 v SYNTH.adsr"]},
+{"n": "Low agogo", "f": "Percussion", "l": 0.64, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "745e v SYNTH.freq", "WAVE_SINE 18.6e 0.4e v SYNTH.osc2", "0.25e v SYNTH.ring", "1 360 0 360 v SYNTH.adsr"]},
+{"n": "High agogo", "f": "Percussion", "l": 0.63, "c": ["v SYNTH.reset", "WAVE_TRIANGLE v SYNTH.wave", "1115e v SYNTH.freq", "WAVE_SINE 18.6e 0.4e v SYNTH.osc2", "0.25e v SYNTH.ring", "1 320 0 320 v SYNTH.adsr"]},
+{"n": "Low wood block", "f": "Percussion", "l": 0.97, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "690e v SYNTH.freq", "3e 15 v SYNTH.penv", "WAVE_SINE 13e 0.3e v SYNTH.osc2", "1 80 0 80 v SYNTH.adsr"]},
+{"n": "High wood block", "f": "Percussion", "l": 0.96, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "1020e v SYNTH.freq", "3e 15 v SYNTH.penv", "WAVE_SINE 13e 0.3e v SYNTH.osc2", "1 70 0 70 v SYNTH.adsr"]},
+{"n": "Maracas", "f": "Percussion", "l": 0.59, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "200e v SYNTH.freq", "1e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "6500e 0.2e v SYNTH.filter", "7 65 0 65 v SYNTH.adsr"]},
+{"n": "Tambourine", "f": "Percussion", "l": 0.66, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "800e v SYNTH.freq", "WAVE_SQUARE 9.4e 0e v SYNTH.osc2", "1e v SYNTH.ring", "0.6e v SYNTH.noise", "FILTER_HP v SYNTH.mode", "7400e 0.4e v SYNTH.filter", "2 19 v SYNTH.burst", "1 200 0 200 v SYNTH.adsr"]},
+{"n": "Guiro", "f": "Percussion", "l": 2.19, "c": ["v SYNTH.reset", "WAVE_SQUARE v SYNTH.wave", "300e v SYNTH.freq", "0.7e v SYNTH.noise", "FILTER_BP v SYNTH.mode", "3100e 0.55e v SYNTH.filter", "8 15 v SYNTH.burst", "1 70 0 70 v SYNTH.adsr"]},
+{"n": "Triangle", "f": "Percussion", "l": 0.19, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "3950e v SYNTH.freq", "WAVE_SINE 8.35e 0.5e v SYNTH.osc2", "0.3e v SYNTH.ring", "1 1700 0 1700 v SYNTH.adsr"]},
+{"n": "Zap", "f": "Electronic", "l": 0.64, "c": ["v SYNTH.reset", "WAVE_SAW v SYNTH.wave", "90e v SYNTH.freq", "52e 230 v SYNTH.penv", "6000e 0.2e v SYNTH.filter", "1 260 0 260 v SYNTH.adsr"]},
+{"n": "Beep", "f": "Electronic", "l": 0.68, "c": ["v SYNTH.reset", "WAVE_SINE v SYNTH.wave", "988e v SYNTH.freq", "1 110 0 110 v SYNTH.adsr"]}];
+
+// ------------------------------------------------ rhythm engine, in Forth
+// Sent to the board when connecting, unless it is already there.
+const MOTEUR = String.raw`variable dr-run   variable dr-n   variable dr-t0   variable dr-bpm   variable dr-gate
+create dr-pat 8 cells allot   dr-pat 8 cells erase   120 dr-bpm !
+\ time of step n, in ms
+: dr-time ( n -- ms )   15000 * dr-bpm @ /  dr-t0 @ + ;
+\ play the instruments of the current step
+: dr-hit ( -- )
+    8 0 do  i cells dr-pat + @  dr-n @ rshift  1 and if  i SYNTH.on  then  loop ;
+: dr-rel ( -- )   8 0 do  i SYNTH.off  loop   0 dr-gate ! ;
+\ go to the next step; after the 16th, back to the first
+: dr-next ( -- )
+    1 dr-n +!  dr-n @ 16 = if  16 dr-time dr-t0 !  0 dr-n !  then ;
+\ background task: hit on the step, release halfway
+: dr-poll ( -- )
+    dr-run @ if
+        ms-ticks dr-n @ dr-time - 0< 0= if  dr-hit dr-next  -1 dr-gate !  then
+        dr-gate @ if
+            ms-ticks  dr-n @ dr-time  7500 dr-bpm @ / -  - 0< 0= if  dr-rel  then
+        then
+    then ;
+\ change the tempo without breaking the current bar
+: dr-tempo ( bpm -- )
+    dr-n @ dr-time  swap 30 max 300 min dr-bpm !  dr-n @ dr-time -  dr-t0 +! ;
+\ store a 16-step pattern: x = hit
+: dr-row ( a n v -- )
+    >r  0 swap 16 min 0 do  over i + c@ [char] x = if  1 i lshift or  then  loop
+    nip  r> cells dr-pat + ! ;
+: dr-start ( -- )   0 dr-n !  0 dr-gate !  ms-ticks 20 + dr-t0 !  -1 dr-run ! ;
+: dr-stop ( -- )   0 dr-run !  dr-rel ;
+\ time elapsed since the first step, or -1
+: dr-pos ( -- ms )   dr-run @ if  ms-ticks dr-t0 @ -  else  -1  then ;
+' dr-poll 100 100 task dr-task   dr-task start-task
+`;
+
+const RYTHMES = {
+  "Marc's sketch": [112, [["Bass drum", "x.......x......."], ["Snare drum", "..x...x...x...x."], ["Low tom", "................"], ["Triangle", "x..............."]]],
+  "Rock": [100, [["Punchy bass drum", "x.....x.x.x....."], ["Snare drum", "....x.......x..."], ["Closed hi-hat", "x.x.x.x.x.x.x..."], ["Open hi-hat", "..............x."], ["Low tom", "...............x"], ["Crash cymbal", "x..............."]]],
+  "Disco": [122, [["Long bass drum", "x...x...x...x..."], ["Hand clap", "....x.......x..."], ["Closed hi-hat", "xxx.xxx.xxx.xxx."], ["Open hi-hat", "...x...x...x...x"], ["Cowbell", "..x..x..x..x..x."], ["Rim shot", ".x....x......x.."]]],
+  "Hip-hop": [88, [["Long bass drum", "x..x....x.x....."], ["Cracking snare", "....x.......x..."], ["Closed hi-hat", "x.x.x.xxx.x.x.x."], ["Finger snap", "....x.......x..x"], ["Open hi-hat", "..........x....."]]],
+  "Latin": [104, [["Soft bass drum", "x..x..x.x..x..x."], ["Claves", "x..x..x...x.x..."], ["Muted conga", "x.x.x.x.x.x.x.x."], ["High conga", "...x.......x...."], ["Low conga", "......xx......xx"], ["Maracas", "xxxxxxxxxxxxxxxx"], ["Low agogo", "x...x.....x....."], ["High agogo", "..x...xxx...x.x."]]],
+  "Electro": [128, [["Techno bass drum", "x...x...x...x..."], ["Dry clap", "....x.......x..."], ["Half-open hi-hat", "..x...x...x...x."], ["Maracas", "xxxxxxxxxxxxxxxx"], ["Zap", "..........x....."], ["Beep", "x..x..x..x..x..."], ["Electronic tom", ".............x.x"]]]
+};
+
+// ------------------------------------------------------------------- state
+const NB = 8, PAS = 16;
+const R = (n = -1) => ({ i: n, vel: 80, m: Array(PAS).fill(false) });
+let E = { tempo: 112, gen: 60, rev: 10, rang: Array.from({ length: NB }, () => R()) };
+const r = (x, d = 2) => String(+x.toFixed(d)) + 'e';
+const motif = g => g.m.map(x => x ? 'x' : '.').join('');
+
+function cmdNiveau(g, v) { return `${r(INS[g.i].l * g.vel / 80)} ${v} SYNTH.level`; }
+function cmdRev(g, v) { return `${r(E.rev / 100 * (INS[g.i].f === 'Bass drums' ? .3 : 1))} ${v} SYNTH.reverb`; }
+function cmdIns(g, v) {
+  if (g.i < 0) return [`${v} SYNTH.reset`];
+  return [...INS[g.i].c.map(c => c.replace(/\bv SYNTH/, v + ' SYNTH')), cmdNiveau(g, v), cmdRev(g, v)];
+}
+const cmdMotif = (g, v) => `s" ${g.i < 0 ? '.'.repeat(PAS) : motif(g)}" ${v} dr-row`;
+const cmdTempo = () => `${E.tempo} dr-tempo`;
+const cmdGen = () => `${r(E.gen / 100)} SYNTH.master`;
+function enLignes(mots) {                // groups commands, 180 characters at most
+  const o = []; let l = '';
+  for (const m of mots) { if (l && l.length + m.length + 1 > 180) { o.push(l); l = ''; } l += (l ? ' ' : '') + m; }
+  if (l) o.push(l); return o;
+}
+
+// ---------------------------------------------------------------- log
+const jr = $('journal');
+function noter(txt, cl) {
+  const bas = jr.scrollTop + jr.clientHeight >= jr.scrollHeight - 30;
+  const d = document.createElement('div'); d.textContent = txt; if (cl) d.className = cl;
+  jr.append(d); while (jr.childElementCount > 400) jr.firstChild.remove();
+  if (bas) jr.scrollTop = jr.scrollHeight;
+}
+
+// ------------------------------------------------- BLE link (NUS service)
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';   // browser -> ESP32
+const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // ESP32 -> browser
+const enc = new TextEncoder();
+let dec, device = null, rx = null, pret = false, paquet = 20;
+let occupe = false, attente = 0, delai = 0, recu = '', veille = null;
+const file = new Map();                 // key -> lines; a key only keeps its latest value
+let bloc = [];                          // macro: nothing must be mixed in
+const sommeil = t => new Promise(f => setTimeout(f, t));
+
+async function ecrire(texte) {
+  const o = enc.encode(texte);
+  for (let i = 0; i < o.length; i += paquet) { if (!rx) return; await rx.writeValueWithoutResponse(o.slice(i, i + paquet)); }
+}
+function envoyer(cle, mots, muet) {     // one command or several
+  mots = [].concat(mots); if (!muet) mots.forEach(m => noter(m));
+  if (pret) { file.delete(cle); file.set(cle, enLignes(mots)); pomper(); }
+}
+// A line is sent only once the previous one has been processed ("ok" reply)
+async function pomper() {
+  if (occupe) return; occupe = true;
+  try {
+    for (;;) {
+      if (attente && performance.now() > delai) attente = 0;
+      if (attente || !pret) break;
+      let l;
+      if (bloc.length) l = bloc.shift();
+      else if (file.has('run')) { l = file.get('run')[0]; file.delete('run'); }
+      else if (file.size) { const [k, v] = file.entries().next().value; l = v.shift(); if (!v.length) file.delete(k); }
+      else break;
+      attente++; delai = performance.now() + 500; await ecrire(l + '\n');
+    }
+  } catch (e) { noter('Sending failed: ' + e.message, 'x'); attente = 0; }
+  occupe = false; if (attente) setTimeout(pomper, 60);
+}
+function reception(ev) {
+  recu += dec.decode(ev.target.value, { stream: true }); let i;
+  while ((i = recu.search(/[\r\n]/)) >= 0) {
+    const l = recu.slice(0, i).trim(); recu = recu.slice(i + 1); if (!l) continue;
+    if (/ok$/.test(l)) attente = Math.max(0, attente - 1);
+    if (/ERROR|NOT FOUND|UNDERFLOW|OVERFLOW/i.test(l)) { noter('Board: ' + l, 'x'); attente = 0; }
+    if (veille) veille(l);
+  }
+  pomper();
+}
+function repond(motif, t) {
+  return new Promise(f => { const h = setTimeout(() => { veille = null; f(null); }, t);
+    veille = l => { const m = l.match(motif); if (m) { clearTimeout(h); veille = null; f(m); } }; });
+}
+const NOMBRE = /(?:^|\s)(-?\d+)\s+ok$/;
+async function demander(l, t = 1500) { const p = repond(NOMBRE, t); await ecrire(l + '\n'); const m = await p; return m ? +m[1] : null; }
+
+function etat(on, txt) {
+  $('etat').textContent = txt; $('etat').className = on ? 'on' : '';
+  $('cx').textContent = on ? 'Disconnect' : 'Connect'; $('envMac').disabled = !on;
+}
+async function connecter() {
+  if (device?.gatt.connected) { arreter(); await sommeil(300); device.gatt.disconnect(); return; }
+  if (!navigator.bluetooth) { noter('Bluetooth is not available in this browser. Use Chrome or Edge, on a PC or an Android tablet.', 'x'); return; }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }, { namePrefix: 'ESP32' }], optionalServices: [NUS] });
+    device.ongattserverdisconnected = perdu; etat(false, 'Connecting…');
+    const s = await (await device.gatt.connect()).getPrimaryService(NUS);
+    rx = await s.getCharacteristic(RX); const tx = await s.getCharacteristic(TX);
+    dec = new TextDecoder(); recu = ''; attente = 0; file.clear(); bloc = [];
+    tx.oncharacteristicvaluechanged = reception; await tx.startNotifications();
+    await demarrer();
+  } catch (e) { if (e.name !== 'NotFoundError') noter('Connection failed: ' + e.message, 'x'); perdu(); }
+}
+async function demarrer() {
+  paquet = 160;                         // large packets if the link accepts them
+  let p = repond(/^4321\b|\s4321\b/, 1200);
+  try { await ecrire('4320 1+ . \\ ' + '-'.repeat(130) + '\n'); } catch (e) {}
+  if (!await p) { paquet = 20; await ecrire('\n'); await sommeil(300); }
+  noter('synth'); await ecrire('synth\n'); await sleepOk();
+  if (await demander('DEFINED? SYNTH.burst 0= 1+ .') === 0) {
+    noter('This version of ESP32forth does not have the drum machine words yet (SYNTH.penv, SYNTH.burst, SYNTH.reset). Install a more recent version.', 'x');
+    device.gatt.disconnect(); return;
+  }
+  const b = `${cfg.bck} ${cfg.lck} ${cfg.din} 44100 SYNTH.begin .`; noter(b);
+  const e = await demander(b, 2500); if (!rx) return;
+  if (e === null) noter('The board did not confirm that the synthesizer started.', 'x');
+  else if (e) noter('SYNTH.begin returned error ' + e + '. Check the pins in Settings.', 'x');
+  if (await demander('DEFINED? dr-task 0= 1+ .') === 0) {
+    noter('Sending the rhythm engine…', 's');
+    for (const l of MOTEUR.split('\n')) if (l.trim() && !/^\s*\\/.test(l)) { const q = repond(/ok$/, 700); await ecrire(l + '\n'); await q; if (!rx) return; }
+  }
+  attente = 0; pret = true; etat(true, 'Connected to ' + (device.name || 'the board'));
+  toutEnvoyer();
+  if (marche) { marche = false; afficher(); }
+}
+const sleepOk = () => repond(/ok$/, 800);
+function perdu() { if (pret) noter('Link closed', 's'); rx = null; pret = false; file.clear(); bloc = []; attente = 0; etat(false, 'Not connected'); if (marche) { marche = false; afficher(); } }
+$('cx').onclick = connecter;
+function toutEnvoyer() {
+  envoyer('run', 'dr-stop'); envoyer('gen', cmdGen()); envoyer('room', '1.2e 0.6e SYNTH.reverb-room'); envoyer('tempo', cmdTempo());
+  E.rang.forEach((g, v) => { envoyer('i' + v, cmdIns(g, v)); envoyer('m' + v, cmdMotif(g, v)); });
+}
+
+// ----------------------------------------------------------- start / stop
+let marche = false, t0 = 0, n0 = 0, dernier = -1;
+const duree = () => 15000 / E.tempo;                     // one step, in ms
+const position = () => n0 + (performance.now() - t0) / duree();
+function caler(pos) { n0 = pos; t0 = performance.now(); }
+function demarrerRythme() { marche = true; caler(-.15); envoyer('run', 'dr-start'); afficher(); suivi(); setTimeout(recaler, 400); }
+function arreter() { if (marche) { marche = false; afficher(); } envoyer('run', 'dr-stop'); }
+function afficher() {
+  const b = $('marche'); b.setAttribute('aria-pressed', marche); b.setAttribute('aria-label', marche ? 'Stop' : 'Start');
+  if (!marche) voyant(-1);
+}
+function voyant(p) {
+  if (p === dernier) return;
+  for (const [q, on] of [[dernier, false], [p, true]]) if (q >= 0) { leds[q].classList.toggle('on', on); }
+  dernier = p;
+}
+function suivi() { if (!marche) return; const p = Math.floor(position()); voyant(p < 0 ? 0 : p % PAS); requestAnimationFrame(suivi); }
+// The board keeps the beat: the page sometimes asks it for its position
+async function recaler() {
+  if (!marche || !pret || occupe || attente || file.size || bloc.length || veille) { if (marche) setTimeout(recaler, 300); return; }
+  occupe = true; const a = performance.now(); let p = null;
+  try { p = await demander('dr-pos .', 600); } catch (e) {}
+  const aller = (performance.now() - a) / 2; occupe = false;
+  if (marche && p !== null && p >= 0 && aller < 120) caler((p + aller) / duree());
+  pomper(); if (marche) setTimeout(recaler, 5000);
+}
+$('marche').onclick = () => marche ? arreter() : demarrerRythme();
+
+// ------------------------------------------------------------------ grid
+const gr = $('grille'), leds = [], lignes = [];
+(() => {
+  gr.append(Object.assign(document.createElement('div'), { className: 'tete' }));
+  const l = Object.assign(document.createElement('div'), { className: 'pas' });
+  for (let p = 0; p < PAS; p++) { const d = Object.assign(document.createElement('div'), { className: 'led' }); leds.push(d); l.append(d); } gr.append(l);
+  const fam = [...new Set(INS.map(i => i.f))];
+  const choix = '<option value="-1">…select…</option>' + fam.map(f => `<optgroup label="${f}">` + INS.map((i, k) => i.f === f ? `<option value="${k}">${i.n}</option>` : '').join('') + '</optgroup>').join('');
+  for (let v = 0; v < NB; v++) {
+    const a = Object.assign(document.createElement('div'), { className: 'ins' });
+    a.innerHTML = `<select aria-label="Instrument ${v + 1}">${choix}</select><input type="range" min="0" max="100" step="1" aria-label="Velocity ${v + 1}" title="Velocity"><output></output>`;
+    const [sel, vel, out] = a.children, b = Object.assign(document.createElement('div'), { className: 'pas' }), cases = [];
+    sel.onchange = () => { E.rang[v].i = +sel.value; envoyer('i' + v, cmdIns(E.rang[v], v)); envoyer('m' + v, cmdMotif(E.rang[v], v)); if (!marche && E.rang[v].i >= 0) envoyer('e' + v, `${v} SYNTH.on 80 ms ${v} SYNTH.off`, true); maj(); sel.blur(); };
+    vel.oninput = () => { E.rang[v].vel = +vel.value; if (E.rang[v].i >= 0) envoyer('v' + v, cmdNiveau(E.rang[v], v)); maj(); };
+    vel.ondblclick = () => { vel.value = 80; vel.oninput(); };
+    for (let p = 0; p < PAS; p++) { const c = Object.assign(document.createElement('button'), { className: 'case' }); c.dataset.v = v; c.dataset.p = p; cases.push(c); b.append(c); }
+    gr.append(a, b); lignes.push({ sel, vel, out, b, cases });
+  }
+})();
+let pinceau = null;                      // dragging paints several steps in one gesture
+function basculer(v, p, x) { const g = E.rang[v]; if (g.m[p] === x) return; g.m[p] = x; maj(); envoyer('m' + v, cmdMotif(g, v)); }
+gr.addEventListener('pointerdown', e => { const c = e.target.closest('.case'); if (!c) return; e.preventDefault(); c.focus({ preventScroll: true }); try { c.releasePointerCapture(e.pointerId); } catch (x) {} const v = +c.dataset.v, p = +c.dataset.p; pinceau = { id: e.pointerId, v, x: !E.rang[v].m[p] }; basculer(v, p, pinceau.x); });
+addEventListener('pointermove', e => { if (!pinceau || e.pointerId !== pinceau.id) return; const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.case'); if (c && +c.dataset.v === pinceau.v) basculer(pinceau.v, +c.dataset.p, pinceau.x); });
+addEventListener('pointerup', () => pinceau = null); addEventListener('pointercancel', () => pinceau = null);
+gr.addEventListener('keydown', e => { const c = e.target.closest('.case'); if (!c) return; const v = +c.dataset.v, p = +c.dataset.p;
+  if (e.key === 'Enter') { e.preventDefault(); basculer(v, p, !E.rang[v].m[p]); }
+  const d = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+  if (d) { e.preventDefault(); lignes[(v + d[0] + NB) % NB].cases[(p + d[1] + PAS) % PAS].focus(); } });
+addEventListener('keydown', e => { if (e.code !== 'Space' || $('dlg').open || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return; e.preventDefault(); if (!e.repeat) $('marche').click(); });
+addEventListener('keyup', e => { if (e.code === 'Space' && e.target.tagName === 'BUTTON') e.preventDefault(); });
+
+function maj() {
+  $('tempo').value = E.tempo; $('vTempo').textContent = E.tempo; $('gen').value = E.gen; $('vGen').textContent = E.gen + ' %'; $('rev').value = E.rev; $('vRev').textContent = E.rev + ' %';
+  E.rang.forEach((g, v) => { const l = lignes[v]; l.sel.value = g.i; l.sel.classList.toggle('vide', g.i < 0); l.vel.value = g.vel; l.out.textContent = g.vel + ' %'; l.b.classList.toggle('vide', g.i < 0);
+    l.cases.forEach((c, p) => { c.setAttribute('aria-pressed', g.m[p]); c.setAttribute('aria-label', `${g.i < 0 ? 'Row ' + (v + 1) : INS[g.i].n}, step ${p + 1}`); }); });
+  majMacro(); garder('drumui', E);
+}
+$('tempo').oninput = e => { const p = position(); E.tempo = +e.target.value; if (marche) caler(p); envoyer('tempo', cmdTempo()); maj(); };
+$('gen').oninput = e => { E.gen = +e.target.value; envoyer('gen', cmdGen()); maj(); };
+$('rev').oninput = e => { E.rev = +e.target.value; const m = []; E.rang.forEach((g, v) => { if (g.i >= 0) m.push(cmdRev(g, v)); }); if (m.length) envoyer('rev', m); maj(); };
+$('vider').onclick = () => { E.rang.forEach((g, v) => { g.m.fill(false); envoyer('m' + v, cmdMotif(g, v)); }); maj(); };
+$('rythmes').innerHTML = '<option value="">Starting rhythm…</option>' + Object.keys(RYTHMES).map(x => `<option>${x}</option>`).join('');
+$('rythmes').onchange = e => { const q = RYTHMES[e.target.value]; e.target.value = ''; e.target.blur(); if (!q) return; charger(q); const enMarche = marche; E.rang.forEach((g, v) => { envoyer('i' + v, cmdIns(g, v)); envoyer('m' + v, cmdMotif(g, v)); }); envoyer('tempo', cmdTempo()); if (enMarche) caler(position()); maj(); };
+function charger([bpm, rangs]) { E.tempo = bpm; E.rang = Array.from({ length: NB }, (_, v) => { const g = R(); if (rangs[v]) { g.i = INS.findIndex(i => i.n === rangs[v][0]); g.m = [...rangs[v][1]].map(c => c === 'x'); } return g; }); }
+
+// ------------------------------------------------------------------- macro
+const nomMacro = () => $('nom').value.trim().replace(/\s+/g, '-') || 'my-rhythm';
+function texteMacro() {
+  const o = [`: ${nomMacro()} ( -- )`];
+  E.rang.forEach((g, v) => { if (g.i < 0) { o.push(`    ${cmdMotif(g, v)}`); return; }
+    o.push(`    \\ ${INS[g.i].n}`, ...enLignes72(cmdIns(g, v)), `    ${cmdMotif(g, v)}`); });
+  o.push('    1.2e 0.6e SYNTH.reverb-room', `    ${cmdTempo()}`, '  ;'); return o;
+}
+function enLignes72(m) { const o = []; let l = ''; for (const x of m) { if (l && l.length + x.length > 62) { o.push('    ' + l); l = ''; } l += (l ? '  ' : '') + x; } if (l) o.push('    ' + l); return o; }
+function majMacro() { $('macro').textContent = texteMacro().join('\n') + `\n\n\\ ${nomMacro()}     sets up the rhythm\n\\ dr-start   starts it\n\\ dr-stop    stops it`; }
+$('nom').oninput = majMacro;
+function bref(b, t) { const x = b.textContent; b.textContent = t; setTimeout(() => b.textContent = x, 1300); }
+$('copier').onclick = async e => { const t = texteMacro().join('\n') + '\n'; let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch (x) { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); ok = document.execCommand('copy'); a.remove(); }
+  bref(e.target, ok ? 'Copied' : 'Failed'); };
+$('fichier').onclick = () => {
+  const n = nomMacro(), f = n.replace(/[^\w.-]/g, '_') + '.fs';
+  const t = [`\\ ${f} - rhythm created with drumui_EN.html on ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long', year:'numeric' })}`, `\\ usage:  synth ${n} dr-start   then   dr-stop`, '', `RECORDFILE /spiffs/${f}`, 'synth', '',
+    '\\ rhythm engine, loaded only once', 'DEFINED? dr-task 0= [IF]', MOTEUR.trim(), '[THEN]', '', ...texteMacro(), '', `cr ." /spiffs/${f} loaded "`, '<EOF>', ''].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = f; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+$('envMac').onclick = e => { const m = texteMacro().filter(l => !/^\s*\\/.test(l)); m.forEach(l => noter(l)); bloc.push(...m); pomper(); bref(e.target, 'Sent'); onglet(false); };
+function onglet(mac) { $('oMac').setAttribute('aria-selected', mac); $('oCmd').setAttribute('aria-selected', !mac); $('vueMacro').hidden = !mac; jr.hidden = mac; $('effacer').hidden = mac; if (!mac) jr.scrollTop = jr.scrollHeight; }
+$('oCmd').onclick = () => onglet(false); $('oMac').onclick = () => onglet(true); $('effacer').onclick = () => jr.textContent = '';
+
+$('regl').onclick = () => { $('pB').value = cfg.bck; $('pL').value = cfg.lck; $('pD').value = cfg.din; $('dlg').showModal(); };
+$('dlg').onclose = () => { const av = [cfg.bck, cfg.lck, cfg.din].join(), nb = (id, d) => { const x = parseInt($(id).value, 10); return x >= 0 && x <= 48 ? x : d; };
+  cfg.bck = nb('pB', cfg.bck); cfg.lck = nb('pL', cfg.lck); cfg.din = nb('pD', cfg.din); garder('drumui.cfg', cfg); if (pret && av !== [cfg.bck, cfg.lck, cfg.din].join()) { pret = false; demarrer(); } };
+
+const g0 = lire('drumui');
+if (Array.isArray(g0.rang) && g0.rang.length === NB && g0.rang.every(g => g.i >= -1 && g.i < INS.length && Array.isArray(g.m) && g.m.length === PAS && g.vel >= 0 && g.vel <= 100) && g0.tempo >= 40 && g0.tempo <= 220) E = Object.assign(E, g0);
+else charger(RYTHMES["Marc's sketch"]);
+maj();
+noter('On the board, run the word bleui, then tap Connect.', 's');
+noter('Without a board, the grid works and the commands are shown, but there is no sound.', 's');
+</script>
+</body>
+</html>
