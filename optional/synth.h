@@ -77,6 +77,8 @@ typedef struct {
   volatile float wah;                          // LFO -> filtre, octaves
   volatile float chorus;                       // envoi vers le chorus stereo, 0..1
   volatile float reverb;                       // envoi vers la reverberation, 0..1
+  volatile float penv, penv_ms;                // chute de la note : demi-tons, ms
+  volatile uint32_t burst; volatile float burst_ms;  // attaque en rafale
   volatile uint32_t gate;
   volatile uint32_t trig;                      // incremente a chaque SYNTH.on
 } SYNTH_PARAMS;
@@ -95,6 +97,8 @@ typedef struct {
   float fenv;
   float ic1, ic2;                              // memoires du filtre
   bool filter_on;
+  float pe;                                    // chute de la note, 1 -> 0
+  uint32_t bn; float bt;                       // rafale : coups restants, ms
 } SYNTH_STATE;
 
 static SYNTH_PARAMS synth_param[SYNTH_VOICES];
@@ -244,8 +248,16 @@ static void SynthRenderVoice(int v, float *mix, float *bus, float *rbus, float l
     }
     s->stage = SYNTH_ATTACK;                   // reprend au niveau courant : pas de clic
     s->fstage = SYNTH_ATTACK;
+    s->pe = 1.0f;
+    s->bn = p->burst; s->bt = p->burst_ms;
   }
-  if (!p->gate && s->stage != SYNTH_IDLE) {
+  if (s->bn && s->stage != SYNTH_IDLE) {       // coup suivant de la rafale
+    s->bt -= SYNTH_BLOCK * 1000.0f / synth_rate;
+    if (s->bt <= 0.0f) {
+      s->bt += p->burst_ms; s->bn--;
+      s->stage = SYNTH_ATTACK; s->fstage = SYNTH_ATTACK;
+    }
+  } else if (!p->gate && s->stage != SYNTH_IDLE) {
     s->stage = SYNTH_RELEASE;
     s->fstage = SYNTH_RELEASE;
   }
@@ -271,6 +283,10 @@ static void SynthRenderVoice(int v, float *mix, float *bus, float *rbus, float l
   float freq = p->freq;
   const float vibrato = p->vibrato;
   if (vibrato != 0.0f) freq *= SynthExp2(vibrato * lfo * (1.0f / 12.0f));
+  if (p->penv != 0.0f) {
+    freq *= SynthExp2(p->penv * s->pe * (1.0f / 12.0f));
+    s->pe *= expf(-6907.755f * SYNTH_BLOCK / (p->penv_ms * synth_rate));
+  }
   const float dt = SynthClamp(freq / synth_rate, 0.0f, 0.45f);
   const uint32_t inc = (uint32_t) (dt * 4294967296.0f);
 
@@ -288,7 +304,8 @@ static void SynthRenderVoice(int v, float *mix, float *bus, float *rbus, float l
   const float osc_gain = 1.0f / (1.0f + 0.7f * (mix2 + sub));
   float at = p->attack; if (at < 1.0f) at = 1.0f;
   const float a_step  = 1000.0f / (at * synth_rate);
-  const float d_coef  = SynthCoef(p->decay);
+  // entre deux coups d'une rafale, le son retombe vite
+  const float d_coef  = SynthCoef(s->bn ? p->burst_ms * 1.5f : p->decay);
   const float r_coef  = SynthCoef(p->release);
   const float sustain = p->sustain;
   const float dgl = (gl - s->gl) / SYNTH_BLOCK, dgr = (gr - s->gr) / SYNTH_BLOCK;
@@ -565,23 +582,25 @@ static void SynthTask(void *arg) {
   vTaskDelete(NULL);
 }
 
+static void SynthVoiceDefaults(SYNTH_PARAMS *p) {
+  p->wave = SYNTH_SINE;
+  p->freq = 440.0f;
+  p->gain_l = 0.70710678f;                   // centre
+  p->gain_r = 0.70710678f;
+  p->level = 0.5f;
+  p->attack = 5.0f; p->decay = 100.0f; p->sustain = 0.7f; p->release = 200.0f;
+  p->wave2 = SYNTH_WAVES; p->semi2 = 0.0f; p->mix2 = 0.0f; p->ring = 0.0f;
+  p->sub = 0.0f; p->noise = 0.0f; p->width = 0.5f; p->pwm = 0.0f;
+  p->fmode = SYNTH_LP;
+  p->cutoff = 20000.0f; p->reso = 0.0f;      // filtre hors circuit
+  p->fattack = 5.0f; p->fdecay = 300.0f; p->fsustain = 0.0f; p->frelease = 200.0f;
+  p->fdepth = 0.0f; p->vibrato = 0.0f; p->wah = 0.0f;
+  p->chorus = 0.0f; p->reverb = 0.0f;
+  p->penv = 0.0f; p->penv_ms = 50.0f; p->burst = 0; p->burst_ms = 10.0f;
+}
+
 static void SynthDefaults(void) {
-  for (int v = 0; v < SYNTH_VOICES; v++) {
-    SYNTH_PARAMS *p = &synth_param[v];
-    p->wave = SYNTH_SINE;
-    p->freq = 440.0f;
-    p->gain_l = 0.70710678f;                   // centre
-    p->gain_r = 0.70710678f;
-    p->level = 0.5f;
-    p->attack = 5.0f; p->decay = 100.0f; p->sustain = 0.7f; p->release = 200.0f;
-    p->wave2 = SYNTH_WAVES; p->semi2 = 0.0f; p->mix2 = 0.0f; p->ring = 0.0f;
-    p->sub = 0.0f; p->noise = 0.0f; p->width = 0.5f; p->pwm = 0.0f;
-    p->fmode = SYNTH_LP;
-    p->cutoff = 20000.0f; p->reso = 0.0f;      // filtre hors circuit
-    p->fattack = 5.0f; p->fdecay = 300.0f; p->fsustain = 0.0f; p->frelease = 200.0f;
-    p->fdepth = 0.0f; p->vibrato = 0.0f; p->wah = 0.0f;
-    p->chorus = 0.0f; p->reverb = 0.0f;
-  }
+  for (int v = 0; v < SYNTH_VOICES; v++) SynthVoiceDefaults(&synth_param[v]);
   synth_params_ready = true;
 }
 
@@ -761,6 +780,25 @@ static void SynthOn(cell_t v) {
   p->trig = p->trig + 1;
 }
 
+// Remet une voix dans son etat d'origine, et la coupe
+static void SynthReset(cell_t v) {
+  SYNTH_PARAMS *p = SynthVoice(v);
+  p->gate = 0;
+  SynthVoiceDefaults(p);
+}
+
+static void SynthPenv(float semi, cell_t ms, cell_t v) {
+  SYNTH_PARAMS *p = SynthVoice(v);
+  p->penv_ms = ms < 1 ? 1 : ms;
+  p->penv = SynthClamp(semi, -60.0f, 60.0f);
+}
+
+static void SynthBurst(cell_t n, cell_t ms, cell_t v) {
+  SYNTH_PARAMS *p = SynthVoice(v);
+  p->burst_ms = ms < 2 ? 2 : ms;
+  p->burst = n < 0 ? 0 : (n > 50 ? 50 : n);
+}
+
 static void SynthOff(cell_t v) { SynthVoice(v)->gate = 0; }
 
 // Pire charge de calcul depuis le dernier appel, en % de la duree d'un bloc
@@ -784,9 +822,9 @@ static cell_t SynthLoadMean(void) {
   XV(synth, "SYNTH.wave", SYNTH_WAVE, SynthWave(n1, n0); DROPn(2)) \
 /** SYNTH.freq ( voix -- ) ( F: hz -- ) */ \
   XV(synth, "SYNTH.freq", SYNTH_FREQ, SynthVoice(n0)->freq = *fp--; DROP) \
-/** SYNTH.level ( voix -- ) ( F: 0..1 -- ) */ \
+/** SYNTH.level ( voix -- ) ( F: 0..1 -- ) jusqu'a 4 pour renforcer un son faible */ \
   XV(synth, "SYNTH.level", SYNTH_LEVEL, \
-      SynthVoice(n0)->level = SynthClamp(*fp, 0.0f, 1.0f); --fp; DROP) \
+      SynthVoice(n0)->level = SynthClamp(*fp, 0.0f, 4.0f); --fp; DROP) \
 /** SYNTH.pan ( voix -- ) ( F: -1..1 -- ) */ \
   XV(synth, "SYNTH.pan", SYNTH_PAN, SynthPan(*fp, n0); --fp; DROP) \
 /** SYNTH.adsr ( attaque-ms decay-ms sustain-% release-ms voix -- ) */ \
@@ -834,6 +872,12 @@ static cell_t SynthLoadMean(void) {
   XV(synth, "SYNTH.reverb-room", SYNTH_REVERB_ROOM, \
       synth_rev_sec = SynthClamp(fp[-1], 0.1f, 10.0f); \
       synth_rev_clear = SynthClamp(*fp, 0.0f, 1.0f); fp -= 2) \
+/** SYNTH.penv ( ms voix -- ) ( F: demi-tons -- ) la note part de plus haut et retombe */ \
+  XV(synth, "SYNTH.penv", SYNTH_PENV, SynthPenv(*fp, n1, n0); --fp; DROPn(2)) \
+/** SYNTH.burst ( n ms voix -- ) n coups de plus a chaque note, espaces de ms */ \
+  XV(synth, "SYNTH.burst", SYNTH_BURST, SynthBurst(n2, n1, n0); DROPn(3)) \
+/** SYNTH.reset ( voix -- ) remet la voix dans son etat d'origine */ \
+  XV(synth, "SYNTH.reset", SYNTH_RESET, SynthReset(n0); DROP) \
 /** SYNTH.on ( voix -- ) */ \
   XV(synth, "SYNTH.on", SYNTH_ON, SynthOn(n0); DROP) \
 /** SYNTH.off ( voix -- ) */ \
