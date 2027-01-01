@@ -49,6 +49,7 @@
 #define SYNTH_FILTER_OFF 18000.0f // coupure >= 18 kHz : filtre hors circuit
 #define SYNTH_DMA_BLOCKS  4      // latence DMA : 4 blocs = 5,8 ms
 #define SYNTH_TABLE_BITS 10
+#define SYNTH_CHORUS_SIZE 2048    // ligne a retard, puissance de 2 (8 Ko)
 #define SYNTH_TABLE_SIZE (1 << SYNTH_TABLE_BITS)
 
 enum { SYNTH_SINE = 0, SYNTH_TRIANGLE, SYNTH_SAW, SYNTH_SQUARE, SYNTH_WAVES };
@@ -74,6 +75,8 @@ typedef struct {
   volatile float fdepth;                       // profondeur, en octaves
   volatile float vibrato;                      // LFO -> hauteur, demi-tons
   volatile float wah;                          // LFO -> filtre, octaves
+  volatile float chorus;                       // envoi vers le chorus stereo, 0..1
+  volatile float reverb;                       // envoi vers la reverberation, 0..1
   volatile uint32_t gate;
   volatile uint32_t trig;                      // incremente a chaque SYNTH.on
 } SYNTH_PARAMS;
@@ -86,6 +89,8 @@ typedef struct {
   int stage;
   float env;
   float gl, gr;                                // gains lisses
+  float gs;                                    // envoi vers le chorus, lisse
+  float gv;                                    // envoi vers la reverberation, lisse
   int fstage;
   float fenv;
   float ic1, ic2;                              // memoires du filtre
@@ -102,7 +107,39 @@ static volatile bool  synth_done = true;
 static volatile float synth_master = 0.5f;
 static volatile float synth_lfo_hz = 5.0f;     // LFO commun a toutes les voix
 static uint32_t synth_lfo_phase = 0;
+static float *synth_chorus = NULL;             // ligne a retard du chorus
+static volatile float synth_chorus_hz = 0.5f;  // vitesse du balayage
+static volatile float synth_chorus_ms = 2.0f;  // amplitude du balayage
+static uint32_t synth_chorus_phase = 0;
+static uint32_t synth_chorus_pos = 0;
+static int   synth_chorus_tail = 0;            // blocs restant a calculer
+static float synth_chorus_lp = 0.0f;           // passe-haut : graves retires
+static float synth_chorus_d[4];                // retards courants, en echantillons
+
+// Reverberation : 8 lignes a retard rebouclees (FDN), calculees a rate / 2.
+// Longueurs premieres entre elles : 27 a 52 ms a 44100 Hz.
+#define SYNTH_REV_LINES 8
+#define SYNTH_REV_PRE 441                      // pre-delai, 20 ms
+#define SYNTH_REV_MOD 12                       // marge de modulation
+static const int synth_rev_len[SYNTH_REV_LINES] = { 601, 683, 761, 829, 911, 977, 1061, 1153 };
+static const int synth_rev_ap[4] = { 113, 167, 229, 307 };
+#define SYNTH_REV_SIZE (6976 + 816 + SYNTH_REV_PRE)   // 33 Ko
+typedef struct {
+  float *line[SYNTH_REV_LINES], *ap[4], *pre;
+  int pos[SYNTH_REV_LINES], apos[4], ppos;
+  float lp[SYNTH_REV_LINES], g[SYNTH_REV_LINES];
+  float in_lp, damp, inj, sec, clear, rate;
+  float m0, m1;                                // modulation de deux lignes
+  float last_l, last_r;
+  uint32_t phase;
+  int tail;
+} SYNTH_REV;
+static SYNTH_REV synth_rev;
+static float * volatile synth_rev_mem = NULL;  // allouee au premier SYNTH.reverb
+static volatile float synth_rev_sec = 2.0f;    // duree (-60 dB), en secondes
+static volatile float synth_rev_clear = 0.5f;  // 0 = sourde, 1 = brillante
 static volatile uint32_t synth_render_max = 0; // us, pire bloc
+static volatile float synth_render_mean = 0;   // us, moyenne glissante
 static float synth_rate = 44100.0f;
 static bool  synth_params_ready = false;
 
@@ -192,7 +229,7 @@ static inline void SynthFilterEnv(SYNTH_STATE *s, float a_step, float d_coef,
   }
 }
 
-static void SynthRenderVoice(int v, float *mix, float lfo) {
+static void SynthRenderVoice(int v, float *mix, float *bus, float *rbus, float lfo) {
   SYNTH_PARAMS *p = &synth_param[v];
   SYNTH_STATE  *s = &synth_state[v];
 
@@ -214,8 +251,21 @@ static void SynthRenderVoice(int v, float *mix, float lfo) {
   }
 
   const float level = p->level;
-  const float gl = level * p->gain_l, gr = level * p->gain_r;
-  if (s->stage == SYNTH_IDLE) { s->gl = gl; s->gr = gr; return; }
+  const float chorus = p->chorus;
+  const float reverb = p->reverb;
+  // volume a peu pres constant
+  const float dry = level * (1.0f - 0.3f * chorus) * (1.0f - 0.25f * reverb);
+  const float gl = dry * p->gain_l, gr = dry * p->gain_r, gs = level * chorus;
+  const float gv = level * reverb;
+  if (s->stage == SYNTH_IDLE) { s->gl = gl; s->gr = gr; s->gs = gs; s->gv = gv; return; }
+  const bool send = gs > 0.0f || s->gs > 0.0f;
+  const float dgs = (gs - s->gs) / SYNTH_BLOCK;
+  float cgs = s->gs;
+  const bool rsend = gv > 0.0f || s->gv > 0.0f;
+  const float dgv = (gv - s->gv) / SYNTH_BLOCK;
+  float cgv = s->gv;
+  if (rsend) synth_rev.tail = (int) ((1.3f * synth_rev_sec + 0.1f) * synth_rate / SYNTH_BLOCK);
+  if (send) synth_chorus_tail = SYNTH_CHORUS_SIZE / SYNTH_BLOCK + 1;
 
   const uint32_t wave = p->wave;
   float freq = p->freq;
@@ -329,21 +379,158 @@ static void SynthRenderVoice(int v, float *mix, float lfo) {
       x *= env;
       mix[2 * i]     += x * cgl;
       mix[2 * i + 1] += x * cgr;
+      if (send) { cgs += dgs; bus[i] += x * cgs; }
+      if (rsend) { cgv += dgv; rbus[i] += x * cgv; }
     }
   }
+  s->gs = gs; s->gv = gv;
   s->env = env; s->gl = gl; s->gr = gr; s->phase = phase; s->stage = stage;
   s->phase2 = phase2; s->phase_sub = phase_sub; s->rng = rng;
   s->ic1 = ic1; s->ic2 = ic2;
 }
 
+// Chorus stereo : deux copies retardees par oreille, dont le retard ondule.
+// Les quatre balayages sont decales d'un quart de tour : les deux oreilles ne
+// recoivent jamais la meme onde. Les graves (< 150 Hz) restent au centre.
+static void SynthChorus(const float *bus, float *mix) {
+  static const float base[4] = { 8.3f, 15.1f, 9.7f, 13.9f };   // ms : G, G, D, D
+  static const uint32_t quart[4] = { 0u, 1u, 2u, 3u };
+  const float ms = synth_rate * 0.001f;
+  synth_chorus_phase += (uint32_t) (synth_chorus_hz * SYNTH_BLOCK / synth_rate * 4294967296.0f);
+  float d[4], dd[4];
+  for (int t = 0; t < 4; t++) {                // retard en fin de bloc, puis rampe
+    const float o = SynthOsc(SYNTH_SINE, synth_chorus_phase + (quart[t] << 30), 0.0f, 0.5f);
+    const float to = (base[t] + synth_chorus_ms * o) * ms;
+    d[t] = synth_chorus_d[t] > 0.0f ? synth_chorus_d[t] : to;
+    dd[t] = (to - d[t]) / SYNTH_BLOCK;
+    synth_chorus_d[t] = to;
+  }
+  const uint32_t mask = SYNTH_CHORUS_SIZE - 1;
+  const float c = 942.48f / synth_rate;        // 2 pi 150 Hz
+  float *line = synth_chorus, lp = synth_chorus_lp;
+  uint32_t w = synth_chorus_pos;
+  for (int i = 0; i < SYNTH_BLOCK; i++) {
+    lp += (bus[i] - lp) * c;
+    line[w] = bus[i] - lp;
+    float y[4];
+    for (int t = 0; t < 4; t++) {
+      d[t] += dd[t];
+      const int n = (int) d[t];
+      const float f = d[t] - (float) n;
+      const float a = line[(w - n) & mask], b = line[(w - n - 1) & mask];
+      y[t] = a + f * (b - a);
+    }
+    mix[2 * i]     += 0.55f * (y[0] + y[1]);
+    mix[2 * i + 1] += 0.55f * (y[2] + y[3]);
+    w = (w + 1) & mask;
+  }
+  synth_chorus_pos = w; synth_chorus_lp = lp;
+}
+
+// Remet la reverberation a zero et repartit les lignes dans la memoire
+static void SynthRevReset(float *m) {
+  SYNTH_REV *r = &synth_rev;
+  memset(r, 0, sizeof(SYNTH_REV));
+  memset(m, 0, SYNTH_REV_SIZE * sizeof(float));
+  for (int k = 0; k < SYNTH_REV_LINES; k++) { r->line[k] = m; m += synth_rev_len[k]; }
+  for (int k = 0; k < 4; k++) { r->ap[k] = m; m += synth_rev_ap[k]; }
+  r->pre = m;
+}
+
+static void SynthReverb(const float *rbus, float *mix) {
+  SYNTH_REV *r = &synth_rev;
+  const float sec = synth_rev_sec, clear = synth_rev_clear, fs = 0.5f * synth_rate;
+  if (sec != r->sec || clear != r->clear || fs != r->rate) {   // nouveau reglage
+    float e = 0.0f;
+    for (int k = 0; k < SYNTH_REV_LINES; k++) {
+      r->g[k] = expf(-6.907755f * synth_rev_len[k] / (sec * fs));
+      e += r->g[k] * r->g[k];
+    }
+    r->inj = 1.0f * sqrtf(1.0f - e / SYNTH_REV_LINES);        // volume independant de la duree
+    r->damp = 0.12f + 0.78f * clear;
+    r->sec = sec; r->clear = clear; r->rate = fs;
+  }
+  // Deux lignes ondulent lentement : evite les resonances metalliques
+  r->phase += (uint32_t) (0.6f * SYNTH_BLOCK / synth_rate * 4294967296.0f);
+  const float half = 0.5f * (SYNTH_REV_MOD - 2);
+  const float t0 = 1.0f + half * (1.0f + SynthOsc(SYNTH_SINE, r->phase, 0.0f, 0.5f));
+  const float t1 = 1.0f + half * (1.0f + SynthOsc(SYNTH_SINE, r->phase + 0x40000000u, 0.0f, 0.5f));
+  float m0 = r->m0 > 0.0f ? r->m0 : t0, m1 = r->m1 > 0.0f ? r->m1 : t1;
+  const float dm0 = (t0 - m0) * (2.0f / SYNTH_BLOCK), dm1 = (t1 - m1) * (2.0f / SYNTH_BLOCK);
+  const float hp = 754.0f / fs, damp = r->damp, inj = r->inj;  // graves < 120 Hz retires
+  float in_lp = r->in_lp, last_l = r->last_l, last_r = r->last_r;
+
+  for (int i = 0; i < SYNTH_BLOCK; i += 2) {
+    float x = 0.5f * (rbus[i] + rbus[i + 1]);
+    in_lp += (x - in_lp) * hp;
+    x -= in_lp;
+    float *c = &r->pre[r->ppos];
+    const float px = *c; *c = x; x = px;
+    if (++r->ppos == SYNTH_REV_PRE) r->ppos = 0;
+    for (int k = 0; k < 4; k++) {              // diffusion : 4 passe-tout
+      c = &r->ap[k][r->apos[k]];
+      const float d = *c, v = x + 0.6f * d;
+      *c = v; x = d - 0.6f * v;
+      if (++r->apos[k] == synth_rev_ap[k]) r->apos[k] = 0;
+    }
+    x *= inj;
+    float s[SYNTH_REV_LINES];
+    for (int k = 0; k < SYNTH_REV_LINES; k++) s[k] = r->line[k][r->pos[k]];
+    m0 += dm0; m1 += dm1;
+    for (int k = 2; k < 6; k += 3) {           // lignes 2 et 5 : lecture interpolee
+      const float m = k == 2 ? m0 : m1;
+      const int n = (int) m, len = synth_rev_len[k];
+      int a = r->pos[k] + n;     if (a >= len) a -= len;
+      int b = a + 1;             if (b == len) b = 0;
+      const float va = r->line[k][a];
+      s[k] = va + (m - (float) n) * (r->line[k][b] - va);
+    }
+    for (int k = 0; k < SYNTH_REV_LINES; k++) {    // absorption des aigus et de l'energie
+      r->lp[k] += (s[k] - r->lp[k]) * damp;
+      s[k] = r->lp[k] * r->g[k];
+    }
+    const float l = s[0] - s[3] + s[4] - s[7], q = s[1] - s[2] + s[5] - s[6];
+    // Melange de Hadamard : chaque ligne nourrit toutes les autres
+    const float a0 = s[0] + s[1], a1 = s[0] - s[1], a2 = s[2] + s[3], a3 = s[2] - s[3];
+    const float a4 = s[4] + s[5], a5 = s[4] - s[5], a6 = s[6] + s[7], a7 = s[6] - s[7];
+    const float b0 = a0 + a2, b1 = a1 + a3, b2 = a0 - a2, b3 = a1 - a3;
+    const float b4 = a4 + a6, b5 = a5 + a7, b6 = a4 - a6, b7 = a5 - a7;
+    const float h = 0.35355339f;
+    const float w[SYNTH_REV_LINES] = {
+      h * (b0 + b4) + x, h * (b1 + b5) + x, h * (b2 + b6) - x, h * (b3 + b7) - x,
+      h * (b0 - b4) + x, h * (b1 - b5) - x, h * (b2 - b6) - x, h * (b3 - b7) + x };
+    for (int k = 0; k < SYNTH_REV_LINES; k++) {
+      r->line[k][r->pos[k]] = w[k];
+      if (++r->pos[k] == synth_rev_len[k]) r->pos[k] = 0;
+    }
+    mix[2 * i]     += 0.5f * (last_l + l);     // retour a la cadence pleine
+    mix[2 * i + 1] += 0.5f * (last_r + q);
+    mix[2 * i + 2] += l;
+    mix[2 * i + 3] += q;
+    last_l = l; last_r = q;
+  }
+  r->in_lp = in_lp; r->last_l = last_l; r->last_r = last_r; r->m0 = t0; r->m1 = t1;
+}
+
 // Calcule un bloc stereo ; *master suit la consigne sur la duree du bloc
 static void SynthRender(int32_t *out, float *master, float target) {
   float mix[2 * SYNTH_BLOCK];
+  float bus[SYNTH_BLOCK], rbus[SYNTH_BLOCK];
   memset(mix, 0, sizeof(mix));
+  memset(bus, 0, sizeof(bus));
+  memset(rbus, 0, sizeof(rbus));
   // LFO triangle, -1..1, mis a jour a chaque bloc
   synth_lfo_phase += (uint32_t) (synth_lfo_hz * SYNTH_BLOCK / synth_rate * 4294967296.0f);
   const float lfo = SynthOsc(SYNTH_TRIANGLE, synth_lfo_phase, 0.0f, 0.5f);
-  for (int v = 0; v < SYNTH_VOICES; v++) SynthRenderVoice(v, mix, lfo);
+  for (int v = 0; v < SYNTH_VOICES; v++) SynthRenderVoice(v, mix, bus, rbus, lfo);
+  if (synth_chorus_tail > 0 && synth_chorus) {               // ne coute rien s'il ne sert pas
+    SynthChorus(bus, mix);
+    if (--synth_chorus_tail == 0) synth_chorus_lp = 0.0f;
+  }
+  if (synth_rev.tail > 0) {
+    if (synth_rev_mem) SynthReverb(rbus, mix);
+    --synth_rev.tail;
+  }
   const float step = (target - *master) / SYNTH_BLOCK;
   float m = *master;
   for (int i = 0; i < SYNTH_BLOCK; i++) {
@@ -368,6 +555,7 @@ static void SynthTask(void *arg) {
     SynthRender(buf, &master, target);
     const uint32_t us = (uint32_t) (esp_timer_get_time() - t0);
     if (us > synth_render_max) synth_render_max = us;
+    synth_render_mean = synth_render_mean + ((float) us - synth_render_mean) * (1.0f / 256.0f);
     size_t written = 0;
     if (i2s_channel_write(synth_chan, buf, sizeof(buf), &written, 1000) != ESP_OK) {
       vTaskDelay(1);
@@ -392,6 +580,7 @@ static void SynthDefaults(void) {
     p->cutoff = 20000.0f; p->reso = 0.0f;      // filtre hors circuit
     p->fattack = 5.0f; p->fdecay = 300.0f; p->fsustain = 0.0f; p->frelease = 200.0f;
     p->fdepth = 0.0f; p->vibrato = 0.0f; p->wah = 0.0f;
+    p->chorus = 0.0f; p->reverb = 0.0f;
   }
   synth_params_ready = true;
 }
@@ -430,6 +619,18 @@ static cell_t SynthBegin(int bck, int lck, int din, int rate) {
       synth_sine[i] = sinf(6.28318530718f * i / SYNTH_TABLE_SIZE);
     }
   }
+  if (!synth_chorus) {
+    synth_chorus = (float *) heap_caps_malloc(SYNTH_CHORUS_SIZE * sizeof(float),
+                                              MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!synth_chorus) {                       // memoire interne pleine : PSRAM
+      synth_chorus = (float *) heap_caps_malloc(SYNTH_CHORUS_SIZE * sizeof(float),
+                                                MALLOC_CAP_8BIT);
+    }
+  }                                            // a defaut, le synthe joue sans chorus
+  if (synth_chorus) memset(synth_chorus, 0, SYNTH_CHORUS_SIZE * sizeof(float));
+  memset(synth_chorus_d, 0, sizeof(synth_chorus_d));
+  synth_chorus_tail = 0; synth_chorus_lp = 0.0f;
+  if (synth_rev_mem) SynthRevReset(synth_rev_mem); else synth_rev.tail = 0;
   synth_rate = rate;
   for (int v = 0; v < SYNTH_VOICES; v++) {
     memset(&synth_state[v], 0, sizeof(SYNTH_STATE));
@@ -458,7 +659,7 @@ static cell_t SynthBegin(int bck, int lck, int din, int rate) {
   if (err == ESP_OK) err = i2s_channel_enable(synth_chan);
   if (err != ESP_OK) { SynthEnd(); return err; }
 
-  synth_render_max = 0;
+  synth_render_max = 0; synth_render_mean = 0;
   synth_run  = true;
   synth_done = false;
   if (xTaskCreatePinnedToCore(SynthTask, "synth", 4096, NULL, 20,
@@ -512,6 +713,23 @@ static void SynthDetune(float cents, cell_t v) {
   p->mix2  = cents != 0.0f ? 1.0f : 0.0f;
 }
 
+// La memoire (33 Ko) n'est prise qu'a la premiere utilisation : en memoire
+// interne s'il en reste largement, sinon en PSRAM. A defaut, sans effet.
+static void SynthReverbSend(float dose, cell_t v) {
+  SYNTH_PARAMS *p = SynthVoice(v);
+  if (dose > 0.0f && !synth_rev_mem) {
+    const size_t size = SYNTH_REV_SIZE * sizeof(float);
+    const uint32_t in = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    float *m = NULL;
+    if (heap_caps_get_free_size(in) > size + 80 * 1024) m = (float *) heap_caps_malloc(size, in);
+    if (!m) m = (float *) heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!m) return;
+    SynthRevReset(m);
+    synth_rev_mem = m;
+  }
+  p->reverb = SynthClamp(dose, 0.0f, 1.0f);
+}
+
 static void SynthPwm(float width, float depth, cell_t v) {
   SYNTH_PARAMS *p = SynthVoice(v);
   p->width = SynthClamp(width, 0.05f, 0.95f);
@@ -550,6 +768,10 @@ static cell_t SynthLoad(void) {
   const uint32_t us = synth_render_max;
   synth_render_max = 0;
   return (cell_t) (us * synth_rate / (SYNTH_BLOCK * 10000.0f) + 0.5f);
+}
+
+static cell_t SynthLoadMean(void) {
+  return (cell_t) (synth_render_mean * synth_rate / (SYNTH_BLOCK * 10000.0f) + 0.5f);
 }
 
 #define OPTIONAL_SYNTH_VOCABULARY V(synth)
@@ -599,6 +821,19 @@ static cell_t SynthLoad(void) {
 /** SYNTH.wah ( voix -- ) ( F: octaves -- ) */ \
   XV(synth, "SYNTH.wah", SYNTH_WAH, \
       SynthVoice(n0)->wah = SynthClamp(*fp, -8.0f, 8.0f); --fp; DROP) \
+/** SYNTH.chorus ( voix -- ) ( F: 0..1 -- ) chorus stereo, 0e = coupe */ \
+  XV(synth, "SYNTH.chorus", SYNTH_CHORUS, \
+      SynthVoice(n0)->chorus = SynthClamp(*fp, 0.0f, 1.0f); --fp; DROP) \
+/** SYNTH.chorus-lfo ( F: hz ms -- ) balayage du chorus, commun aux voix */ \
+  XV(synth, "SYNTH.chorus-lfo", SYNTH_CHORUS_LFO, \
+      synth_chorus_hz = SynthClamp(fp[-1], 0.0f, 10.0f); \
+      synth_chorus_ms = SynthClamp(*fp, 0.0f, 5.0f); fp -= 2) \
+/** SYNTH.reverb ( voix -- ) ( F: 0..1 -- ) reverberation, 0e = coupe */ \
+  XV(synth, "SYNTH.reverb", SYNTH_REVERB, SynthReverbSend(*fp, n0); --fp; DROP) \
+/** SYNTH.reverb-room ( F: secondes clarte-0..1 -- ) la piece, commune aux voix */ \
+  XV(synth, "SYNTH.reverb-room", SYNTH_REVERB_ROOM, \
+      synth_rev_sec = SynthClamp(fp[-1], 0.1f, 10.0f); \
+      synth_rev_clear = SynthClamp(*fp, 0.0f, 1.0f); fp -= 2) \
 /** SYNTH.on ( voix -- ) */ \
   XV(synth, "SYNTH.on", SYNTH_ON, SynthOn(n0); DROP) \
 /** SYNTH.off ( voix -- ) */ \
@@ -607,6 +842,8 @@ static cell_t SynthLoad(void) {
   XV(synth, "SYNTH.master", SYNTH_MASTER, synth_master = SynthClamp(*fp, 0.0f, 1.0f); --fp) \
 /** SYNTH.load ( -- % ) pire charge depuis le dernier appel */ \
   XV(synth, "SYNTH.load", SYNTH_LOAD, PUSH SynthLoad()) \
+/** SYNTH.load-mean ( -- % ) charge moyenne, environ sur la derniere demi-seconde */ \
+  XV(synth, "SYNTH.load-mean", SYNTH_LOAD_MEAN, PUSH SynthLoadMean()) \
 /** SYNTH.voices ( -- n ) */ \
   XV(synth, "SYNTH.voices", SYNTH_NVOICES, PUSH SYNTH_VOICES)
 
